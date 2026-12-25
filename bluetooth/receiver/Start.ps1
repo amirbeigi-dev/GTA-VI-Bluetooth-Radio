@@ -50,6 +50,7 @@ try {
     }
 } catch {
     $cause=$_.Exception.GetBaseException()
+    if ($stage -eq 'COMPILE') { Write-Host $_.Exception.Message }
     $report.errorType=$cause.GetType().Name
     $report.hresult=$cause.HResult.ToString('X8')
     if ($cause -is [OperationCanceledException]) { $report.result='STOPPED'; $exitCode=0 }

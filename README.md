@@ -1,3 +1,33 @@
+# GTA VI Bluetooth Radio
+
+Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/tree/v2.0.4). Stream a paired phone to an in-game car radio over Bluetooth. No phone app or Wi-Fi transport required.
+
+**0.1.0-alpha.1** is the first hardware evaluation. Native audio targets GTA VI 1.0.2.1 with a compatible VISE host. iPhone and Android are targets, with hardware validation pending.
+
+[Quick start](bluetooth/QUICKSTART.md) · [Milestones](bluetooth/ROADMAP.md) · [Changelog](bluetooth/CHANGELOG.md) · [Development](bluetooth/CONTRIBUTING.md)
+
+Run **bluetooth/Test-Bluetooth.cmd** before installing anything in the game. Only use a Windows build of this fork for the in-game phase. The original project's downloads and installer do not include Bluetooth.
+
+### How it works
+
+Windows AudioPlaybackConnection opens the paired A2DP source. The helper verifies endpoint identity through Core Audio device topology, asks WASAPI for 48 kHz signed stereo, and temporarily silences only the matching playback session. Endpoint discovery relies on an observed Windows session identifier convention and can fail closed. The helper checks for actual PCM after muting before enabling the live bridge.
+
+A per-user local memory mapping contains one second of signed 16-bit stereo. The game worker starts 100 ms behind the newest frame, resynchronizes after 300 ms of lag and rejects stale writes. The native radio engine adds its own buffering. Those settings are not end-to-end latency measurements. The optional BLE remote handles explicit transport buttons separately. Streaming only runs while the helper is open. No audio is written to disk by this bridge.
+
+### Verification
+
+Run **python3 bluetooth/tests/check.py** on Linux and **powershell.exe -NoProfile -MTA -File bluetooth/receiver/Start.ps1 -Mode SelfTest** on Windows. GitHub Actions builds the plugin and checks the upstream test suite before packaging. The hardware probe requires a paired device.
+
+### Credits
+
+GPL-3.0-or-later. Original project and contributors credited below. Endpoint discovery was informed by [AudioPlaybackConnector2](https://github.com/N0ahTM/AudioPlaybackConnector2), implemented here independently in C#. Apple controls follow the [Apple Media Service specification](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleMediaService_Reference/Specification/Specification.html). This project does not distribute the game or a music library.
+
+---
+
+## Upstream documentation
+
+The following instructions describe the unmodified upstream project. For Bluetooth use the quick start above.
+
 # GTA6 Custom Radio
 
 Add your own stations to GTA VI's radio wheel. Play local music, YouTube playlists, Plex, Subsonic servers (Navidrome, Gonic) or Spotify. With game audio on, you can hear the music coming from your car, muffled through closed doors and fading as you walk away.

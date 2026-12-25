@@ -1,0 +1,21 @@
+name: Bluetooth playback problem
+description: Report a connection, sound or media command failure
+title: "[Bluetooth] "
+body:
+  - type: textarea
+    id: setup
+    attributes:
+      label: Windows build, phone OS, radio version, VISE and runner versions
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Optional diagnostic counters
+      description: Review before sharing. Do not post device IDs, names, music, tokens or full game logs.

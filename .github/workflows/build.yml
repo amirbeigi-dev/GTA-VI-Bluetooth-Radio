@@ -1,20 +1,38 @@
-name: build
-
+name: Bluetooth Radio
 on:
   push:
-    branches: [main, dev]
+    branches: [main, "bluetooth/**"]
+    tags: ["bt-v*"]
   pull_request:
   workflow_dispatch:
-
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  build:
-    runs-on: windows-latest
+  core:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
+      - run: python3 bluetooth/tests/check.py
+  windows:
+    needs: core
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Windows PowerShell syntax and run offline receiver test
+        shell: powershell
+        run: |
+          Get-ChildItem bluetooth/receiver/*.ps1 | ForEach-Object {
+            $errors=$null
+            $tokens=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw ($errors | Out-String) }
+          }
+          powershell.exe -NoProfile -MTA -File bluetooth/receiver/Start.ps1 -Mode SelfTest
+          if ($LASTEXITCODE) { throw "Receiver self-test failed" }
       # Build with the newest VISE release (v0.9.10, ABI 1.10). The plugin still runs on older VISE:
       # it checks for the ABI 1.1 table itself and uses newer host functions only when they are there.
       - name: Get VISE SDK (v0.9.10)
@@ -120,146 +138,49 @@ jobs:
           build/mod/Release/gta6cr_playback_tests.exe "$env:RUNNER_TEMP/playback-$([guid]::NewGuid())"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Package
+      - name: Stage portable Windows package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/GTA6-Custom-Radio | Out-Null
-          Copy-Item -Recurse package/* dist/GTA6-Custom-Radio/
-          Copy-Item LICENSE dist/GTA6-Custom-Radio/LICENSE.txt
-          Copy-Item third_party/radio-native/LICENSE dist/GTA6-Custom-Radio/LICENSE-NativeUI.txt
-          Copy-Item third_party/minhook/LICENSE.txt dist/GTA6-Custom-Radio/LICENSE-MinHook.txt
-          Copy-Item build/mod/modules/Release/gta6-custom-radio.asi dist/GTA6-Custom-Radio/plugins/
-          ./soloist/Build.ps1 -Destination dist/GTA6-Custom-Radio/plugins/gta6-custom-radio
-          build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path dist/GTA6-Custom-Radio/plugins/gta6-custom-radio.asi).Path
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Content dist/GTA6-Custom-Radio/SOURCE.txt "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA"
-          Copy-Item VERSION dist/GTA6-Custom-Radio/
-          Copy-Item installer/Install-GTA6-Custom-Radio.cmd dist/GTA6-Custom-Radio/
-          Compress-Archive -Path dist/GTA6-Custom-Radio -DestinationPath dist/GTA6-Custom-Radio.zip
-          ./tests/installer_payload.ps1 dist/GTA6-Custom-Radio.zip
-          Get-ChildItem -Recurse dist | ForEach-Object FullName
-
+          $v=(Get-Content bluetooth/VERSION -Raw).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "bt-v$v") { throw 'Tag and version disagree' }
+          $dir="dist/GTA-VI-Bluetooth-Radio-$v"
+          New-Item -Path $dir -ItemType Directory -Force | Out-Null
+          Copy-Item package/plugins $dir -Recurse
+          Copy-Item build/mod/modules/Release/gta6-custom-radio.asi "$dir/plugins/"
+          build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path "$dir/plugins/gta6-custom-radio.asi").Path
+          if ($LASTEXITCODE) { throw 'VISE ABI check failed' }
+          Copy-Item bluetooth/receiver $dir -Recurse
+          Copy-Item bluetooth/*.cmd,bluetooth/VERSION,bluetooth/QUICKSTART.md,LICENSE $dir
+          Copy-Item third_party/minhook/LICENSE.txt "$dir/LICENSE-MinHook.txt"
+          Copy-Item third_party/radio-native/LICENSE "$dir/LICENSE-NativeUI.txt"
+          Set-Content "$dir/SOURCE.txt" "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA"
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+          $hash=(Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path "$dir.zip" -Leaf)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: GTA6-Custom-Radio
-          path: dist/GTA6-Custom-Radio.zip
+          name: bluetooth-radio-x64
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
           if-no-files-found: error
-
-      # Test builds from dev: plugin saved to the test-build branch (fetchable with git).
-      - name: Publish test build (dev only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir pub
-          cp dist/GTA6-Custom-Radio/plugins/gta6-custom-radio.asi pub/
-          cp dist/GTA6-Custom-Radio/{LICENSE-NativeUI.txt,LICENSE-MinHook.txt,SOURCE.txt} pub/
-          # The newest VISE runner bundle rides along for testing (skipped if the download fails).
-          mkdir -p pub/vise
-          if gh release download -R letilav0/VISE --pattern 'VISE-Runner-Bundle-*windows-x64*.zip' -D pub/vise; then
-            gh release view -R letilav0/VISE --json tagName --jq .tagName > pub/vise/VERSION.txt
-            ls -l pub/vise
-          else
-            echo "::warning::could not download the newest VISE bundle"
-          fi
-          cd pub
-          git init -q
-          git checkout -q -b test-build
-          git add gta6-custom-radio.asi LICENSE-NativeUI.txt LICENSE-MinHook.txt SOURCE.txt
-          git add vise 2>/dev/null || true
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "test build from ${GITHUB_SHA}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" test-build
-
-  installer-test:
-    needs: build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: GTA6-Custom-Radio
-          path: candidate
-
-      - name: Installer parses
-        shell: pwsh
-        run: |
-          $src = Get-Content -Raw installer/Install-GTA6-Custom-Radio.cmd
-          $m = '#__GTA6CR_' + 'PS_START__'
-          $code = $src.Substring($src.IndexOf($m) + $m.Length)
-          $errs = $null; $tokens = $null
-          [void][System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$errs)
-          if ($errs.Count) { $errs | ForEach-Object { Write-Host "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
-          Write-Host "parsed OK"
-
-      - name: Install, update and uninstall into a test runner folder
-        shell: pwsh
-        env:
-          GTA6CR_GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'Larp'
-          $bin = Join-Path $root 'bin'
-          New-Item -ItemType Directory -Force $bin | Out-Null
-          Set-Content (Join-Path $bin 'larp.exe') 'test'
-          Expand-Archive candidate/GTA6-Custom-Radio.zip candidate
-          $cmd = (Resolve-Path candidate/GTA6-Custom-Radio/Install-GTA6-Custom-Radio.cmd).Path
-          function Run($a) { & cmd.exe /c "`"$cmd`" $a"; if ($LASTEXITCODE -ne 0) { throw "installer exit $LASTEXITCODE for: $a" } }
-
-          Run "/install `"$root`""
-          $must = 'xinput1_4.dll','vise_core.dll','vise-bundle.json','vise.ini','plugins\gta6-custom-radio.asi',
-                  'plugins\gta6-custom-radio\radio.ini','plugins\gta6-custom-radio\youtube.txt',
-                  'plugins\gta6-custom-radio\README.txt','plugins\gta6-custom-radio\.installed-version',
-                  'plugins\gta6-custom-radio\fonts\Barlow-SemiBold.ttf','plugins\gta6-custom-radio\fonts\BarlowCondensed-Bold.ttf',
-                  'plugins\gta6-custom-radio\fonts\barlow-OFL.txt','plugins\gta6-custom-radio\music'
-          foreach ($f in $must) { if (-not (Test-Path (Join-Path $bin $f))) { throw "missing after install: $f" } }
-          if (-not (Select-String -Path (Join-Path $bin 'vise.ini') -Pattern '^\s*enable_overlay\s*=\s*true' -Quiet)) { throw 'vise.ini has no enable_overlay = true' }
-          if (Get-ChildItem -Recurse $bin -Filter *.zip) { throw 'a zip was left in the runner folder' }
-          $bundle = Get-Content (Join-Path $bin 'vise-bundle.json') -Raw | ConvertFrom-Json
-          $abi = [version]$bundle.abi
-          if ($abi.Major -ne 1 -or $abi.Minor -lt 1) { throw "Incompatible VISE runner ABI: $($bundle.abi)" }
-          Write-Host "VISE: $($bundle.version) (ABI $abi)  mod: $(Get-Content (Join-Path $bin 'plugins\gta6-custom-radio\.installed-version'))"
-
-          # Update: your settings stay.
-          Add-Content (Join-Path $bin 'plugins\gta6-custom-radio\radio.ini') 'volume=77 ; mine'
-          Run "/install `"$bin`""
-          if (-not (Select-String -Path (Join-Path $bin 'plugins\gta6-custom-radio\radio.ini') -Pattern 'volume=77 ; mine' -SimpleMatch -Quiet)) { throw 'update overwrote radio.ini' }
-
-          # Uninstall: the plugin goes, your folder stays (no questions asked), VISE stays.
-          Run "/uninstall `"$bin`""
-          if (Test-Path (Join-Path $bin 'plugins\gta6-custom-radio.asi')) { throw 'asi still there after uninstall' }
-          if (-not (Test-Path (Join-Path $bin 'plugins\gta6-custom-radio\radio.ini'))) { throw 'uninstall deleted the settings' }
-          if (-not (Test-Path (Join-Path $bin 'vise_core.dll'))) { throw 'uninstall removed VISE' }
-          Write-Host 'installer test passed'
-
-  release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: installer-test
+  prerelease:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/bt-v')
+    needs: windows
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: GTA6-Custom-Radio
-          path: dist
-
-      # Publish the exact ZIP and installer that passed both Windows jobs.
-      - name: Publish release (once per VERSION, from main)
-        shell: bash
+          name: bluetooth-radio-x64
+          path: packages
+      - name: Verify artifacts and publish a prerelease
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          VER="v$(tr -d ' \r\n' < VERSION)"
-          if gh release view "$VER" >/dev/null 2>&1; then
-            # "[republish]" in the commit message replaces the release (and its tag) of the same version.
-            if [[ "$COMMIT_MSG" == *"[republish]"* ]]; then
-              gh release delete "$VER" --cleanup-tag --yes
-            else
-              echo "Release $VER already exists; bump VERSION (or commit with [republish]) to publish."
-              exit 0
-            fi
-          fi
-          unzip -p dist/GTA6-Custom-Radio.zip GTA6-Custom-Radio/Install-GTA6-Custom-Radio.cmd > dist/Install-GTA6-Custom-Radio.cmd
-          test -s dist/Install-GTA6-Custom-Radio.cmd
-          gh release create "$VER" dist/GTA6-Custom-Radio.zip dist/Install-GTA6-Custom-Radio.cmd --target "$GITHUB_SHA" \
-            --title "GTA6 Custom Radio $VER" --notes-file .github/release_notes.md
+          (cd packages && sha256sum --check SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" packages/*.zip packages/SHA256SUMS.txt --verify-tag --prerelease --title "GTA VI Bluetooth Radio $GITHUB_REF_NAME" --notes-file bluetooth/CHANGELOG.md

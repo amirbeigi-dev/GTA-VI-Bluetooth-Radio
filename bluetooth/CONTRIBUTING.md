@@ -1,0 +1,7 @@
+# Contributing
+
+Base work on the fork's Bluetooth branch. Use a topic branch, add a regression test and submit a PR to the fork. Keep user audio off disk and remove device identifiers from reports. Preserve upstream attribution and the GPL-3.0-or-later license.
+
+Run python3 bluetooth/tests/check.py with GCC on Linux. On Windows run the self-test from the README before testing Bluetooth. The CI workflow builds against a pinned VISE checkout and runs upstream playback and menu checks. Hardware gates are tracked separately.
+
+The root VERSION is the upstream engine version. Bump bluetooth/VERSION, the receiver report and bluetooth/CHANGELOG.md together. Push a matching bt-vX.Y.Z-alpha.N tag on the tested commit to request a GitHub prerelease. The tag pipeline verifies SHA256SUMS.txt and the Windows package. Stable promotion is manual after all hardware gates.

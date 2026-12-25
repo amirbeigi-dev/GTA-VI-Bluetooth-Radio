@@ -9,3 +9,5 @@ logs/
 /third_party/radio-native/target/
 /package/plugins/gta6-custom-radio/radio-menu-theme/
 __pycache__/
+Bluetooth-Diagnostic.json
+*.bundle
