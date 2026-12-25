@@ -1,0 +1,48 @@
+#include "../../src/bt_ring.hpp"
+#include <cassert>
+#include <iostream>
+#include <random>
+using namespace bt_radio;
+int main() {
+    static Shared m{};
+    Reader reader;
+    int16_t out[4800]{};
+    assert(!reader.ready(m.header,100,2400));
+    m.header = {magic,1,4799,100,1,0};
+    assert(!reader.ready(m.header,100,2400));
+    m.header.frames = 4800;
+    for (int i=0;i<48000;i++) {
+        m.samples[2*i]=int16_t(i); m.samples[2*i+1]=int16_t(~i);
+    }
+    assert(reader.pull(m,100,out,2400));
+    assert(out[0]==0 && out[1]==-1 && out[4798]==2399);
+    assert(reader.pull(m,100,out,2400) && out[0]==2400);
+    assert(!reader.pull(m,100,out,1));
+    m.header.frames=52000;
+    assert(reader.pull(m,102,out,2400));
+    assert(out[0]==int16_t(47200) && out[1600]==0 && out[4798]==1599);
+    assert(!reader.ready(m.header,451,2400));
+    assert(!reader.ready(m.header,99,2400));
+    m.header.generation=2; m.header.frames=4900;
+    assert(reader.pull(m,101,out,2400) && out[0]==100);
+    m.header.active=0;
+    assert(!reader.pull(m,101,out,2400));
+    m.header.active=1; m.header.id=0;
+    assert(!reader.pull(m,101,out,2400));
+    m.header.id=magic;
+    assert(!reader.ready(m.header,100,capacity+1));
+    Reader second;
+    assert(second.pull(m,100,out,2400) && out[0]==100);
+    std::mt19937 rng(42);
+    for (int pass=0;pass<20000;++pass) {
+        Reader fresh;
+        m.header.frames=4800ull+rng();
+        const int frames=1+int(rng()%2400);
+        assert(fresh.pull(m,100,out,frames));
+        for(int j=0;j<frames;j++) {
+            auto pos=(m.header.frames-4800+j)%capacity;
+            assert(out[2*j]==int16_t(pos) && out[2*j+1]==int16_t(~pos));
+        }
+    }
+    std::cout<<"PASS: 20,000 randomized wrap reads, stereo order, prefill, stale data, restart, overrun, underflow, independent readers\n";
+}

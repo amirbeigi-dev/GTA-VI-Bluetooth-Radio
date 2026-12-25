@@ -45,6 +45,8 @@ extern "C" {
 #define STB_VORBIS_HEADER_ONLY
 #include "../third_party/stb_vorbis.c"
 
+#include "bt_ring.hpp"
+
 namespace fm {
 namespace {
 
@@ -295,6 +297,8 @@ struct YtSource : Source {
         return !proc.ready();
     }
 };
+
+#include "bt_source.inc"
 
 struct LiveSource : Source {
     PcmProcess proc;
@@ -1613,7 +1617,13 @@ void RadioEngine::worker()
                     np_pos_ = 0;
                 }
             } else {
-                if (s.live_ffmpeg) {
+                if (s.url == "bluetooth:pcm") {
+                    if (game_feed_.load()) {
+                        src = std::make_unique<BluetoothSource>();
+                        np_len_ = np_pos_ = 0;
+                        np_rate_ = 48000;
+                    }
+                } else if (s.live_ffmpeg) {
                     if (yt_tools_ready()) {
                         auto live = std::make_unique<LiveSource>(s.url, narrow(s.name));
                         if (live->rate) {

@@ -2177,7 +2177,8 @@ void classify_station(ExtraStation& s)
     for (char c : s.source) if (c != ' ' && c != '\t') kind += (c >= 'A' && c <= 'Z') ? char(c + 32) : c;
     s.src = {};
     auto has = [](const std::string& u, const char* what) { return u.find(what) != std::string::npos; };
-    if (kind == "spotify") s.src.media = 1;
+    if (kind == "bluetooth") s.src.url = "bluetooth:pcm";
+    else if (kind == "spotify") s.src.media = 1;
     else if (kind == "apple" || kind == "applemusic") s.src.media = 2;
     else if (kind == "tidal") s.src.media = 3;
     else if (kind == "mediaapp" || kind == "media") s.src.media = 4;   // any app or browser tab Windows lists (#113)
@@ -2218,6 +2219,7 @@ std::atomic<bool> g_world_dirty{false};   // a station's world settings changed 
 // A source as station.ini writes it: spotify / apple / tidal, or its link.
 std::string source_key(const fm::Station& st)
 {
+    if (st.url == "bluetooth:pcm") return "bluetooth";
     if (st.media == 1) return "spotify";
     if (st.media == 2) return "apple";
     if (st.media == 3) return "tidal";
@@ -5944,7 +5946,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
                 if (!s.streaming && songs)
                     g_xwatch[i] = std::thread(watch_folder, s.dir, known, g_xeng[i].get());
             }
-            const char* what = s.src.media == 1 ? "Spotify" : s.src.media == 2 ? "Apple Music" : s.src.media == 3 ? "TIDAL"
+            const char* what = s.src.url == "bluetooth:pcm" ? "Bluetooth PCM" : s.src.media == 1 ? "Spotify" : s.src.media == 2 ? "Apple Music" : s.src.media == 3 ? "TIDAL"
                              : s.src.media == 4 ? "the Media app" : s.src.live_ffmpeg ? "an internet radio stream"
                              : s.src.url.rfind("plex:", 0) == 0 ? "a Plex playlist" : s.src.url.rfind("subsonic:", 0) == 0
                              ? "a Subsonic playlist" : s.src.youtube ? "a YouTube link" : !s.src.url.empty() ? "a stream link" : nullptr;
