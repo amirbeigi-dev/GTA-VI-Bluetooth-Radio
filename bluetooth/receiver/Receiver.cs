@@ -44,7 +44,7 @@ interface Session {
 }
 [ComImport, Guid("87ce5498-68d6-44e5-9215-6da47ef883d8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Volume {
-    void SetLevel(); void Level();
+    void SetLevel(); void Level(out float volume);
     void Mute([MarshalAs(UnmanagedType.Bool)] bool mute,IntPtr context);
     void Muted([MarshalAs(UnmanagedType.Bool)] out bool mute);
 }
@@ -53,14 +53,145 @@ struct Format { public ushort tag,channels; public uint rate,bytes; public ushor
 [ComImport, Guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Client {
     void Init(int mode,uint flags,long duration,long period,ref Format format,IntPtr session);
-    void Size(); void Latency(); void Padding(); void Supported(); void Mix(); void Period();
+    void Size(out uint frames); void Latency(); void Padding(out uint queued); void Supported(); void Mix(); void Period();
     void Start(); void Stop(); void Reset(); void Event();
     void Service(ref Guid id,[MarshalAs(UnmanagedType.IUnknown)] out object result);
 }
 [ComImport, Guid("c8adbd64-e71e-48a0-a4de-185c395cd317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Capture {
-    void Buffer(out IntPtr data,out uint frames,out uint flags,IntPtr position,IntPtr qpc);
+    void Buffer(out IntPtr data,out uint frames,out uint flags,out ulong position,IntPtr qpc);
     void Release(uint frames); void Next(out uint frames);
+}
+
+[ComImport, Guid("f294acfc-3146-4483-a7bf-addca7c260e2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface Render {
+    void Buffer(uint frames,out IntPtr data);
+    void Release(uint frames,uint flags);
+}
+
+// Keep the driver flag separate from stream-position evidence. Some A2DP
+// drivers flag every block even when positions advance by exactly its size.
+public sealed class PacketStats {
+    public long Packets, Frames, Flagged, BadTimestamp, PositionGaps, GapFrames,
+                Backwards, SilentFrames, FullScaleSamples, SmoothedEdges, MaxReadIntervalMs;
+    long lastMs;
+    ulong expected;
+    bool valid;
+    int left, right;
+    public void Analyze(short[] pcm,int n,uint flags,ulong position,long ms,bool condition) {
+        if (n==0) return;
+        if (Packets>0) MaxReadIntervalMs=Math.Max(MaxReadIntervalMs,ms-lastMs);
+        lastMs=ms;
+        Packets++; Frames+=n;
+        if ((flags&1)!=0) Flagged++;
+        if ((flags&2)!=0) SilentFrames+=n;
+        bool good=(flags&4)==0;
+        if (!good) BadTimestamp++;
+        bool gap=good && valid && position>expected;
+        if (gap) {
+            PositionGaps++;
+            GapFrames+=(long)Math.Min(position-expected,(ulong)Int32.MaxValue);
+        } else if (good && valid && position<expected) Backwards++;
+        expected=position+(ulong)n;
+        valid=good;
+        for(int k=0;k<2*n;k++)
+            if (pcm[k]==short.MinValue || pcm[k]==short.MaxValue) FullScaleSamples++;
+        // Never fade merely because the driver flagged a packet. Ease an
+        // abrupt jump across a measured gap over at most one millisecond.
+        if (condition && gap && n>=48 && (flags&3)==1 &&
+            Math.Max(Math.Abs(pcm[0]-left),Math.Abs(pcm[1]-right))>=2048) {
+            for(int i=0;i<48;i++) {
+                pcm[2*i]=(short)((left*(47-i)+pcm[2*i]*(i+1))/48);
+                pcm[2*i+1]=(short)((right*(47-i)+pcm[2*i+1]*(i+1))/48);
+            }
+            SmoothedEdges++;
+        }
+        left=pcm[2*n-2]; right=pcm[2*n-1];
+    }
+    internal static void Test() {
+        var s=new PacketStats();
+        var pcm=new short[960];
+        for (int i=0;i<701;i++) {
+            pcm[0]=9000;
+            s.Analyze(pcm,480,1,(ulong)i*480,i*10,true);
+            if (pcm[0]!=9000) throw new Exception("False positive on continuous PCM");
+        }
+        if (s.Flagged!=701 || s.PositionGaps!=0 || s.SmoothedEdges!=0) throw new Exception("Flag counts");
+        for(int i=0;i<960;i+=2) { pcm[i]=9600; pcm[i+1]=-9600; }
+        s.Analyze(pcm,480,1,702*480,7020,true);
+        if (s.GapFrames!=480 || s.SmoothedEdges!=1 || pcm[0]!=200 || pcm[1]!=-200 ||
+            pcm[94]!=9600 || pcm[95]!=-9600) throw new Exception("Gap ramp");
+        s.Analyze(pcm,480,5,0,7030,true);
+        s.Analyze(pcm,480,1,704*480,7040,true);
+        if (s.PositionGaps!=1 || s.BadTimestamp!=1 || s.Backwards!=0) throw new Exception("Timestamp reset");
+    }
+}
+
+// Temporary listening test only. Use the render endpoint already carrying
+// the phone's audio. No change to the default output or master volume.
+sealed class Preview : IDisposable {
+    readonly Client client;
+    readonly Render sink;
+    readonly uint capacity, target;
+    readonly float gain;
+    readonly Receiver owner;
+    bool started;
+    int ramp;
+    public Preview(Device endpoint,float volume,Receiver receiver) {
+        owner=receiver;
+        gain=Math.Max(0f,Math.Min(1f,volume));
+        client=Receiver.Interface<Client>(endpoint);
+        var format=Receiver.Stereo();
+        client.Init(0,0x88000000u,3000000,0,ref format,IntPtr.Zero);
+        client.Size(out capacity);
+        if (capacity<1920) throw new Exception("Output buffer too small");
+        target=Math.Min(7680u,capacity*2/3);
+        owner.PrefillFrames=target;
+        object service; Guid id=typeof(Render).GUID;
+        client.Service(ref id,out service);
+        sink=(Render)service;
+    }
+    public void Push(short[] pcm,int n,long remainingMs) {
+        uint used;
+        client.Padding(out used);
+        if (started && used==0) {
+            owner.OutputStarves++;
+            client.Stop();
+            started=false;
+            ramp=0;
+        }
+        if ((uint)n>capacity-used) {
+            owner.OutputDrops+=n;
+            return;
+        }
+        for (int i=0;i<n;i++) {
+            // Short fades on startup and end. Match the direct session level.
+            if(ramp<1440) ramp++;
+            float mult=gain*Math.Min(1f,Math.Max(0f,Math.Min(ramp,remainingMs*48-i)/1440f));
+            pcm[i*2]=(short)(pcm[i*2]*mult);
+            pcm[i*2+1]=(short)(pcm[i*2+1]*mult);
+        }
+        IntPtr dest;
+        sink.Buffer((uint)n,out dest);
+        try { Marshal.Copy(pcm,0,dest,n*2); }
+        finally { sink.Release((uint)n,0); }
+        owner.RenderFrames+=n;
+        if (!started && used+n>=target) {
+            client.Start();
+            started=true;
+            owner.RenderStarts++;
+        }
+    }
+    public void Drain() {
+        if (!started) return;
+        var timer=Stopwatch.StartNew();
+        while(timer.ElapsedMilliseconds<400) {
+            uint used; client.Padding(out used);
+            if(used==0) break;
+            Thread.Sleep(5);
+        }
+    }
+    public void Dispose() { if(started) client.Stop(); }
 }
 
 sealed class Bridge : IDisposable {
@@ -102,18 +233,25 @@ sealed class Bridge : IDisposable {
     }
 }
 public sealed class Receiver {
-    Device mic; Volume output; Session tracked;
+    Device mic, renderEndpoint; Volume output; Session tracked;
     public string Stage = "IDENTIFY";
     public int BeforePeak, MutedPeak;
     public long BeforeFrames, MutedFrames;
     public bool Restored, VerifiedMute;
     public int Matched, Candidates, Discontinuities;
     public string Detail = "";
-    static T Interface<T>(Device d) where T : class {
+    public PacketStats Direct=new PacketStats(), Isolated=new PacketStats(), Stream=new PacketStats();
+    public long RenderFrames, OutputStarves, OutputDrops, PrefillFrames, RenderStarts;
+    public uint CaptureCapacity;
+    internal static Format Stereo() {
+        return new Format { tag=1,channels=2,rate=48000,bytes=192000,block=4,bits=16 };
+    }
+    internal static T Interface<T>(Device d) where T : class {
         Guid g=typeof(T).GUID; object obj;
         d.Activate(ref g,23,IntPtr.Zero,out obj); return (T)obj;
     }
     public static void SelfTest() {
+        PacketStats.Test();
         if (Marshal.SizeOf(typeof(Format))!=18) throw new Exception("WAVEFORMATEX size");
         using (var b = new Bridge()) {
             short[] p = new short[960]; p[0] = 132; p[1] = -65;
@@ -146,36 +284,45 @@ public sealed class Receiver {
                         Connector c; string path; Interface<Topology>(capture).ConnectorAt(0,out c); c.DeviceId(out path);
                         if (String.IsNullOrEmpty(path) || !path.EndsWith(phoneId,StringComparison.OrdinalIgnoreCase)) continue;
                         int state; s.State(out state); if (state==2) continue;
-                        output=(Volume)o; tracked=s; mic=capture; Matched++;
+                        output=(Volume)o; tracked=s; mic=capture; renderEndpoint=d; Matched++;
                     } catch(COMException ex) { Detail=ex.ErrorCode.ToString("X8"); }
                 }
             } catch(COMException ex) { Detail=ex.ErrorCode.ToString("X8"); }
         }
+        if (Matched==1) Detail=""; // Ignore unrelated endpoints that failed lookup.
         return Matched==1;
     }
     static bool Quit() {
         return !Console.IsInputRedirected && Console.KeyAvailable && Console.ReadKey(true).Key==ConsoleKey.Q;
     }
-    void Measure(Capture input,int ms,bool muted,Bridge bridge) {
+    void Measure(Capture input,int ms,bool muted,Bridge bridge,Preview preview=null) {
         var timer=Stopwatch.StartNew(); var samples=new short[96000];
+        bool forwarding=bridge!=null || preview!=null;
+        var stats=forwarding ? Stream : (muted ? Isolated : Direct);
+        long nextCheck=0;
         while(timer.ElapsedMilliseconds<ms) {
             if(Quit()) throw new OperationCanceledException();
-            if(muted) {
+            if(muted && timer.ElapsedMilliseconds>=nextCheck) {
+                nextCheck=timer.ElapsedMilliseconds+40;
                 bool state; output.Muted(out state); int sessionState; tracked.State(out sessionState);
                 if(!state || sessionState==2) throw new Exception("Session changed. Reconnect the phone.");
             }
             uint n; input.Next(out n);
             if(n==0) {
-                Thread.Sleep(5); continue;
+                Thread.Sleep(2); continue;
             }
             IntPtr p; uint flags;
-            input.Buffer(out p,out n,out flags,IntPtr.Zero,IntPtr.Zero);
+            ulong position;
+            input.Buffer(out p,out n,out flags,out position,IntPtr.Zero);
             try {
                 if(n>48000) throw new Exception("Unexpected WASAPI packet");
                 if((flags&1)!=0) Discontinuities++;
                 if((flags&2)!=0) Array.Clear(samples,0,(int)n*2);
                 else Marshal.Copy(p,samples,0,(int)n*2);
             } finally { input.Release(n); }
+            if (n==0) continue;
+            stats.Analyze(samples,(int)n,flags,position,timer.ElapsedMilliseconds,forwarding);
+            if(preview!=null) { preview.Push(samples,(int)n,ms-timer.ElapsedMilliseconds); continue; }
             if(bridge!=null) { bridge.Write(samples,(int)n); continue; }
             // Ignore audio queued before a mute transition.
             if(timer.ElapsedMilliseconds<400) continue;
@@ -185,7 +332,7 @@ public sealed class Receiver {
             else { BeforePeak=Math.Max(BeforePeak,peak); BeforeFrames+=n; }
         }
     }
-    public string Run(string deviceId,bool live) {
+    public string Run(string deviceId,bool live,bool compare) {
         var timer=Stopwatch.StartNew();
         while(!Find(deviceId)) {
             if(timer.ElapsedMilliseconds>10000) return Matched>1?"AMBIGUOUS":"NO_ENDPOINT";
@@ -193,18 +340,25 @@ public sealed class Receiver {
         }
         Stage="OPEN_PCM";
         var audio=Interface<Client>(mic);
-        var format=new Format { tag=1,channels=2,rate=48000,bytes=192000,block=4,bits=16 };
-        audio.Init(0,0x88000000u,1000000,0,ref format,IntPtr.Zero);
+        var format=Stereo();
+        audio.Init(0,0x88000000u,2500000,0,ref format,IntPtr.Zero);
+        audio.Size(out CaptureCapacity);
         object service; Guid cid=typeof(Capture).GUID; audio.Service(ref cid,out service);
         Capture input=(Capture)service;
         bool original; output.Muted(out original);
         if(original) return "ALREADY_MUTED";
+        Preview monitor=null;
+        if(compare) {
+            Stage="OPEN_PREVIEW";
+            float volume; output.Level(out volume);
+            monitor=new Preview(renderEndpoint,volume,this);
+        }
         audio.Start();
         bool changed=false;
         try {
             Stage="BASELINE";
-            Console.WriteLine("Keep playing on the phone. Checking the input for 3 seconds...");
-            Measure(input,3000,false,null);
+            Console.WriteLine(compare ? "A | Direct Windows audio for 10 seconds" : "Keep playing on the phone. Checking the input for 3 seconds...");
+            Measure(input,compare?10000:3000,false,null);
             if(BeforeFrames<48000 || BeforePeak<32) return "NO_BASELINE";
             Stage="MUTE";
             Console.WriteLine("The direct phone audio should now go quiet for 4 seconds.");
@@ -213,6 +367,17 @@ public sealed class Receiver {
             Stage="ISOLATION";
             Measure(input,4000,true,null);
             if(MutedFrames<96000 || MutedPeak<32) return "NO_MUTED_PCM";
+            if(compare) {
+                Stage="BUFFERED";
+                Console.WriteLine("B | Buffered playback for 15 seconds. Listen for crackling.");
+                using(monitor) {
+                    Measure(input,15000,true,null,monitor);
+                    monitor.Drain();
+                }
+                if(RenderStarts==0 || RenderFrames<480000) return "NO_PREVIEW";
+                Stage="DONE";
+                return "COMPARED";
+            }
             if(live) {
                 Stage="LIVE";
                 using(var bridge=new Bridge()) {

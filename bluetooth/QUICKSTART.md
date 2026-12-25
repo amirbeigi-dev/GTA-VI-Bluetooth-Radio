@@ -21,6 +21,12 @@ The probe reads only the selected phone's endpoint and temporarily mutes its mat
 | RESTORE_REQUIRED | Check Volume Mixer and restore the phone entry manually. |
 | ERROR | Include stage and HRESULT from the JSON report. |
 
+## Comparing crackle after a successful probe
+
+Close the game and other receivers. Use low volume and continuous playback for at least 30 seconds. Start **Compare-Audio.cmd** and press Enter once the phone is audible. Listen to A (10 s direct), the quiet interval (4 s) and B (15 s buffered on the same output). The direct sound resumes briefly. Select 1 for noise only in A, 2 for B only, 3 for both, 4 for neither or 5 if unsure or missing audio. This updates Bluetooth-Diagnostic.json. Do not run both launchers together.
+
+Only the Windows preview uses the extra output buffer, targeting 160 ms where available. The preview does not run in the game. Incoming packet analysis and edge smoothing also run in Live mode. A flagged packet alone never causes a fade. Forward gaps compare device positions to the preceding packet end, excluding bad timestamps. These are driver reports and cannot prove an audible defect. OutputDrops counts frames, OutputStarves counts empty queue observations after playback starts. A missing preview is inconclusive.
+
 ## After a Windows plugin build is available
 
 **Only a CI package with plugins/gta6-custom-radio.asi contains the game mod.** The standalone diagnostic ZIP does not install a mod. Use a separate offline test profile with a working VISE loader and game build 1.0.2.1. Back up existing Custom Radio files. Do not run two copies of the plugin or use the upstream installer to fetch this fork. With the game closed, merge the CI package's plugins directory beside your runner executable. Keep existing unrelated files. Check game_sound=1 and separate_stations=1 in radio.ini. Restart after changes.

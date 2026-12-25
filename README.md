@@ -5,7 +5,7 @@
 
 Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/tree/v2.0.4). Stream a paired phone to an in-game car radio over Bluetooth. No phone app or Wi-Fi transport required.
 
-**0.1.0-alpha.1** is the first hardware evaluation. Native audio targets GTA VI 1.0.2.1 with a compatible VISE host. iPhone and Android are targets, with hardware validation pending.
+**0.1.0-alpha.2** adds a buffered listening test. Native audio targets GTA VI 1.0.2.1 with a compatible VISE host. iPhone and Android are targets, with hardware validation pending.
 
 [Bluetooth prereleases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) · [Quick start](bluetooth/QUICKSTART.md) · [Milestones](bluetooth/ROADMAP.md) · [Changelog](bluetooth/CHANGELOG.md) · [Development](bluetooth/CONTRIBUTING.md)
 
@@ -22,6 +22,8 @@ Open **[Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releas
 | `SHA256SUMS.txt` | Check the ZIP you downloaded | Compare its hash with `Get-FileHash <zip-file>` in PowerShell |
 
 Use a paired phone and a compatible Windows Bluetooth adapter. There is no USB, Wi-Fi or cloud audio relay. The phone may mix notification sounds into the same stream. Leave the receiver running while driving. Stop with **Q**.
+
+After a successful probe, use **Compare-Audio.cmd** to investigate crackle outside the game. Compare direct playback with buffered playback on the same Windows endpoint. [Listening test and diagnostics](bluetooth/QUICKSTART.md#comparing-crackle-after-a-successful-probe).
 
 ### Playback controls
 

@@ -24,3 +24,10 @@ for name in ('ring','source'):
         subprocess.run(['g++','-Wall','-Wextra','-Werror','-std=c++20','-O2','-fsanitize=undefined,address',str(base/('bluetooth/tests/'+name+'_test.cpp')),'-o',str(out)],check=True)
         subprocess.run([str(out)],check=True,env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0'))
 print('PASS: transport and station contracts')
+ps=read('bluetooth/receiver/Start.ps1')
+assert read('bluetooth/VERSION').strip() in ps
+assert '-Mode Compare' in read('bluetooth/Compare-Audio.cmd')
+assert 'out ulong position' in cs and 'PacketStats.Test();' in cs
+assert 'Compare-Audio.cmd' in read('.github/workflows/build.yml')
+assert 'position>expected' in cs and 'condition && gap' in cs
+print('PASS: compare launcher, report version and packaging')
