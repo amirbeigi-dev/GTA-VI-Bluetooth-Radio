@@ -4,7 +4,7 @@ Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/k
 
 **0.1.0-alpha.1** is the first hardware evaluation. Native audio targets GTA VI 1.0.2.1 with a compatible VISE host. iPhone and Android are targets, with hardware validation pending.
 
-[Quick start](bluetooth/QUICKSTART.md) · [Milestones](bluetooth/ROADMAP.md) · [Changelog](bluetooth/CHANGELOG.md) · [Development](bluetooth/CONTRIBUTING.md)
+[Bluetooth prereleases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) · [Quick start](bluetooth/QUICKSTART.md) · [Milestones](bluetooth/ROADMAP.md) · [Changelog](bluetooth/CHANGELOG.md) · [Development](bluetooth/CONTRIBUTING.md)
 
 Run **bluetooth/Test-Bluetooth.cmd** before installing anything in the game. Only use a Windows build of this fork for the in-game phase. The original project's downloads and installer do not include Bluetooth.
 

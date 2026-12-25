@@ -5,6 +5,11 @@ on:
     tags: ["bt-v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Publish a tested Bluetooth alpha from main
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -155,8 +160,15 @@ jobs:
           Copy-Item third_party/radio-native/LICENSE "$dir/LICENSE-NativeUI.txt"
           Set-Content "$dir/SOURCE.txt" "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA"
           Compress-Archive -Path $dir -DestinationPath "$dir.zip"
-          $hash=(Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $(Split-Path "$dir.zip" -Leaf)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+          $probe="dist/Bluetooth-Probe-$v"
+          New-Item -Path $probe -ItemType Directory | Out-Null
+          Copy-Item bluetooth/receiver $probe -Recurse
+          Copy-Item bluetooth/Test-Bluetooth.cmd,bluetooth/QUICKSTART.md,bluetooth/VERSION,LICENSE $probe
+          Compress-Archive -Path $probe -DestinationPath "$probe.zip"
+          Get-ChildItem dist/*.zip | ForEach-Object {
+            $hash=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: bluetooth-radio-x64
@@ -165,7 +177,9 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
   prerelease:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/bt-v')
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/bt-v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.prerelease)
     needs: windows
     runs-on: ubuntu-latest
     permissions:
@@ -183,4 +197,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd packages && sha256sum --check SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" packages/*.zip packages/SHA256SUMS.txt --verify-tag --prerelease --title "GTA VI Bluetooth Radio $GITHUB_REF_NAME" --notes-file bluetooth/CHANGELOG.md
+          tag="bt-v$(tr -d '\r\n' < bluetooth/VERSION)"
+          [[ "$tag" =~ ^bt-v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
+          gh release create "$tag" packages/*.zip packages/SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "GTA VI Bluetooth Radio $tag" --notes-file bluetooth/CHANGELOG.md
