@@ -943,8 +943,21 @@ void RadioEngine::set_source_volume(int i, int v)
     if (i >= 0 && i < kMaxStations) src_volume_[i] = std::clamp(v, -1, 100);
 }
 
+// No implicit transport commands on game pause or vehicle exit.
+static void phone_event(const wchar_t* name) {
+    if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, name)) {
+        SetEvent(ev);
+        CloseHandle(ev);
+    }
+}
+void RadioEngine::bluetooth_pause(bool paused) {
+    if (bluetooth_selected())
+        phone_event(paused ? L"Local\\GTAVI.Bluetooth.Pause.1" : L"Local\\GTAVI.Bluetooth.Play.1");
+}
+
 void RadioEngine::next_track()
 {
+    if (bluetooth_selected()) { phone_event(L"Local\\GTAVI.Bluetooth.Next.1"); return; }
     repeat_ = false;   // another song: the repeat was for the one playing
     if (is_spotify(station_.load())) { spotify_next(); return; }
     if (is_stream(station_.load())) { next_station(); return; }
@@ -954,6 +967,7 @@ void RadioEngine::next_track()
 
 void RadioEngine::prev_track()
 {
+    if (bluetooth_selected()) { phone_event(L"Local\\GTAVI.Bluetooth.Previous.1"); return; }
     repeat_ = false;
     if (is_spotify(station_.load())) { spotify_prev(); return; }
     if (is_stream(station_.load())) { prev_station(); return; }

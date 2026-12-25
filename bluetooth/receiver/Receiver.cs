@@ -158,7 +158,6 @@ public sealed class Receiver {
     }
     void Measure(Capture input,int ms,bool muted,Bridge bridge) {
         var timer=Stopwatch.StartNew(); var samples=new short[96000];
-        var lastPacket=timer.ElapsedMilliseconds;
         while(timer.ElapsedMilliseconds<ms) {
             if(Quit()) throw new OperationCanceledException();
             if(muted) {
@@ -167,7 +166,6 @@ public sealed class Receiver {
             }
             uint n; input.Next(out n);
             if(n==0) {
-                if(bridge!=null && timer.ElapsedMilliseconds-lastPacket>8000) throw new Exception("Stream idle. Check phone.");
                 Thread.Sleep(5); continue;
             }
             IntPtr p; uint flags;
@@ -178,7 +176,6 @@ public sealed class Receiver {
                 if((flags&2)!=0) Array.Clear(samples,0,(int)n*2);
                 else Marshal.Copy(p,samples,0,(int)n*2);
             } finally { input.Release(n); }
-            lastPacket=timer.ElapsedMilliseconds;
             if(bridge!=null) { bridge.Write(samples,(int)n); continue; }
             // Ignore audio queued before a mute transition.
             if(timer.ElapsedMilliseconds<400) continue;

@@ -142,6 +142,11 @@ public:
         const int own = i >= 0 && i < kMaxStations ? src_shuffle_[i].load() : -1;
         return own < 0 ? shuffle_.load() : own != 0;
     }
+    bool bluetooth_selected() const {
+        const int i = station_.load();
+        return i >= 0 && i < count() && stations_[i].url == "bluetooth:pcm";
+    }
+    void bluetooth_pause(bool paused);
     int          station_index() const { return station_.load(); }
     bool         media_source(int i) const { return is_spotify(i); }   // Spotify, Apple Music or TIDAL
     size_t       station_count() const { return (size_t)count(); }

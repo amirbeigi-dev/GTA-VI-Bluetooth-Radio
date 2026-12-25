@@ -4209,7 +4209,7 @@ void VISE_CALL on_tick(void*, double dt)
         if (g_cfg.now_playing) g_np.source_switched(-1, g_engine.now_playing_seq(), g_source_ms);
     }
 
-    if (k_pause && custom_selected_prev) { g_user_paused = !g_user_paused; logf("custom-radio: %s", g_user_paused ? "paused" : "playing"); }
+    if (k_pause && custom_selected_prev) { g_user_paused = !g_user_paused; cur_engine().bluetooth_pause(g_user_paused); logf("custom-radio: %s", g_user_paused ? "paused" : "playing"); }
 
     // Observe the game's wheel and speaker queries even if text replacement
     // is off. The observer returns the original labels in compatibility mode.
@@ -4663,6 +4663,7 @@ void VISE_CALL on_tick(void*, double dt)
                                   wheel_buttons,now,now);
         if(held_on_wheel.pause) {
             g_user_paused=!g_user_paused;
+            cur_engine().bluetooth_pause(g_user_paused);
             logf("custom-radio: %s (held on the wheel)",g_user_paused?"paused":"playing");
         }
         if(held_on_wheel.repeat)toggle_repeat("held on the wheel");
