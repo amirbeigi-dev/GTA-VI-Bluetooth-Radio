@@ -20,8 +20,18 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 bluetooth/tests/check.py
+  bridge:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify C# producer and native consumer in separate Windows processes
+        shell: cmd
+        run: call bluetooth\tests\windows\test.cmd
   windows:
-    needs: core
+    needs: [core, bridge]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
