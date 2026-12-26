@@ -1,18 +1,24 @@
 # GTA VI Bluetooth Radio
 
-**[0.4.0-alpha.1 Windows setup](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.4.0-alpha.1)** · One unsigned installer for a new setup or an upgrade from 0.2.x or 0.3.x. Keep the existing plugin enabled before closing VODKA. Run again to undo.
+**[0.5.0-alpha.1 Windows setup](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.5.0-alpha.1)** · One unsigned installer for a new setup or an upgrade from 0.2.x through 0.4.x. Keep the existing plugin enabled before closing VODKA. Run again to undo.
 
 [![Build and test](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml)
 [راهنمای فارسی](bluetooth/README.fa.md) · [Report a Bluetooth problem](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/issues/new?template=bluetooth.yml)
 
 Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/tree/v2.0.4). Stream a paired phone to an in-game car radio over Bluetooth. No phone app or Wi-Fi transport required.
 
-**0.4.0-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
+**0.5.0-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
+
+## Control playback on the phone
+
+While streaming, open **Bluetooth Radio → Phone controls** in the Windows tray. If the phone connects to BLE a few seconds late the receiver can now see it. For **BLE offline**, use **Connect controls once**. For **Select BLE phone**, pick the matching phone under **Select paired BLE phone**. This sends one discovery request to that device. No automatic reconnect. If the phone is missing, it needs a Windows BLE pairing. Audio pairing alone does not guarantee a control service.
+
+Test **Pause** and **Next** in this menu. Watch the phone to confirm the change. Sent means the write succeeded. A player may still refuse it. **No AMS or MCS** means this connection cannot control the phone. Unavailable commands are disabled. For supported players, double-tap R2 or L2 in the radio wheel to skip tracks. Hold to seek. Apple AMS supports app-defined jumps where advertised. MCS can use the configured number of seconds with Move Relative or writable Track Position.
 
 ## Install or upgrade
 
 1. Pair the phone with Windows. Close VODKA (including its tray icon), the game and any earlier receiver.
-2. In [Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) choose **Bluetooth-Radio-Setup-0.4.0-alpha.1.exe**. Pick **vodka.exe** once. Setup keeps existing VISE or fetches and checks the pinned 0.9.10 bundle if missing. It refuses ambiguous loader installations.
+2. In [Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) choose **Bluetooth-Radio-Setup-0.5.0-alpha.1.exe**. Pick **vodka.exe** once. Setup keeps existing VISE or fetches and checks the pinned 0.9.10 bundle if missing. It refuses ambiguous loader installations.
 3. Open **Mods → VISE → Plugins → Bluetooth-Radio.asi**. Enable it and play. Changes take effect next launch. Select the Bluetooth station in the car. If the phone asks where to play, choose this PC. No CMD or background service is needed.
 
 The fork replaces the earlier Custom Radio ASI. Its switch controls the whole fork. Keep only one copy. Reopen Setup to restore the previous installation. See [Quick start and troubleshooting](bluetooth/QUICKSTART.md) and [Changelog](bluetooth/CHANGELOG.md).

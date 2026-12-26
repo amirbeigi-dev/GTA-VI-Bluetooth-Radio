@@ -154,7 +154,7 @@ static class Host {
                 tray.Visible=true;
                 menu.Opening+=(s,e)=>{
                     menu.Items.Clear();
-                    menu.Items.Add(status+" | "+Media.Label).Enabled=false;
+                    menu.Items.Add(status+" | "+Media.Summary).Enabled=false;
                     menu.Items.Add(DeviceStatus()).Enabled=false;
                     if(detail!="")menu.Items.Add(detail).Enabled=false;
                     foreach(var d in phones) {

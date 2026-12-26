@@ -1,3 +1,10 @@
+# 0.5.0-alpha.1 • Phone playback controls
+
+- Detect a late incoming BLE connection and allow one manual discovery. Expose test commands and connection status in the tray. Never request an audio reconnect.
+- Use reported playback state for manual play and pause. Handle AMS toggle-only players and isolate individual command failures.
+- Send seek offsets from the game to MCS players. Apple AMS jumps depend on the app. Audio-only links still have no remote control.
+- Test the Windows command channel, transport packets, new installs, upgrades and rollback.
+
 # 0.4.0-alpha.1 • Bluetooth auto-pause
 
 - Add a live toggle to Controls. Use explicit Pause and Play only with reported playback state and supported commands. Ignore short gaps and cancel on manual controls, track changes or session loss.

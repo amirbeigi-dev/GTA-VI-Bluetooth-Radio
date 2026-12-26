@@ -147,6 +147,7 @@ public:
         const int i = station_.load();
         return i >= 0 && i < count() && stations_[i].url == "bluetooth:pcm";
     }
+    void bluetooth_toggle();
     void bluetooth_pause(bool paused);
     void bluetooth_repeat();
     std::string bluetooth_device() const {std::lock_guard<std::mutex> lock(title_mx_);return device_;}

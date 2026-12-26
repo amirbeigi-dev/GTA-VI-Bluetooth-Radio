@@ -15,29 +15,16 @@ using Windows.Storage.Streams;
 using Windows.Media.Control;
 
 namespace BTRadio {
-sealed class Media {
+sealed partial class Media {
     static readonly Guid ams=new Guid("89D3502B-0F36-433A-8EF4-C502AD55F8DC"),
         remote=new Guid("9B3C81D8-57B1-4A8A-B8DF-0E56F7CA51C2"),
         update=new Guid("2F7CABCE-808D-411F-9A0C-BB92BA96C102");
     static Guid Id(int n)=>new Guid(n,0,0x1000,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb);
-    static readonly string[] names={"Play","Pause","Next","Previous","Repeat","Forward","Back"};
+    static readonly string[] names={"Play","Pause","Next","Previous","Repeat","Forward","Back","Toggle"};
     static readonly byte[] apple={0,1,3,4,7,9,10}, standard={1,2,49,48};
     static Media current=new Media();
     static volatile DeviceInformation[] paired=new DeviceInformation[0];
-    static int bindingRevision;
     static string BindingFile=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GTAVIBluetoothRadio","media-device.txt");
-    static void Bind(DeviceInformation phone,string id) {
-        try{
-            File.WriteAllLines(BindingFile,new[]{phone.Id,id});
-            Interlocked.Increment(ref bindingRevision);
-        }catch(Exception){Host.Log("Cannot save media device");}
-    }
-    internal static void AddDeviceMenu(ContextMenuStrip menu,DeviceInformation phone){
-        var controls=new ToolStripMenuItem("Phone controls (paired BLE)");
-        controls.DropDownItems.Add("Match by phone name",null,(s,e)=>Bind(phone,""));
-        foreach(var item in paired)controls.DropDownItems.Add(item.Name,null,(s,e)=>Bind(phone,item.Id));
-        menu.Items.Add(controls);
-    }
     public static string Label=>current.kind;
     public static bool ReportsPlayback {get { var m=current;lock(m)return m.playing; }}
     volatile string kind="Audio only";
@@ -58,7 +45,9 @@ sealed class Media {
     static async Task Write(GattCharacteristic c,params byte[] b) {
         using(var w=new DataWriter()) {
             w.WriteBytes(b);
-            if(await c.WriteValueAsync(w.DetachBuffer())!=GattCommunicationStatus.Success)throw new InvalidOperationException("GATT write");
+            var mode=c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Write)?GattWriteOption.WriteWithResponse:GattWriteOption.WriteWithoutResponse;
+            var status=await c.WriteValueAsync(w.DetachBuffer(),mode);
+            if(status!=GattCommunicationStatus.Success)throw new InvalidOperationException(status.ToString());
         }
     }
     static async Task Listen(GattCharacteristic c,Action<byte[]> onValue) {
@@ -111,7 +100,7 @@ sealed class Media {
         lock(this) {
             if(id==0x2B97) Track(Encoding.UTF8.GetString(b).TrimEnd('\0'));
             if(id==0x2B98 && b.Length==4) duration=Math.Max(0,BitConverter.ToInt32(b,0)*10);
-            if(id==0x2B99 && b.Length==4) {position=Math.Max(0,BitConverter.ToInt32(b,0)*10);elapsed.Restart();}
+            if(id==0x2B99 && b.Length==4) {positionKnown=BitConverter.ToInt32(b,0)>=0;position=Math.Max(0,BitConverter.ToInt32(b,0)*10);elapsed.Restart();if(positionKnown && Writable(timeline))mask|=96;}
             if(id==0x2BA3 && b.Length>0) {position=Position();playing=b[0]==1;paused=b[0]==2;elapsed.Restart();}
         }
     }
@@ -120,67 +109,146 @@ sealed class Media {
         var r=await s.GetCharacteristicsForUuidAsync(id);
         return r.Status==GattCommunicationStatus.Success?r.Characteristics.FirstOrDefault():null;
     }
+    static string EventName(int i)=>@"Local\GTAVI.Bluetooth."+names[i]+".1";
+    bool toggle,relative,positionKnown;
+    GattCharacteristic timeline;
+    static bool Writable(GattCharacteristic c)=>c!=null && (c.CharacteristicProperties&
+        (GattCharacteristicProperties.Write|GattCharacteristicProperties.WriteWithoutResponse))!=0;
+    void Commands(byte[] b){
+        lock(this){
+            toggle=b.Contains((byte)2);
+            mask=apple.Select((v,i)=>b.Contains(v)?1<<i:0).Sum()|(toggle?3:0);
+            direct[0]=b.Contains((byte)0);direct[1]=b.Contains((byte)1);
+        }
+    }
+    void Opcodes(uint bits){
+        lock(this){
+            relative=(bits&32)!=0;
+            mask=((int)bits&3)|((bits&4096)!=0?4:0)|((bits&2048)!=0?8:0)|
+                (relative || (Writable(timeline) && positionKnown)?96:0);
+        }
+    }
+    static byte[] Relative(int seconds)=>new byte[]{0x10}.Concat(BitConverter.GetBytes(seconds*100)).ToArray();
+    static int Seconds(Semaphore s){
+        int n=0;
+        while(n<120 && s.WaitOne(0))++n;
+        return n==0?5:n;
+    }
+    byte[] Packet(ref GattCharacteristic endpoint,bool ios,int i,int seconds,bool automatic=false){
+        byte[] payload;
+        lock(this){
+            if(i==7){ // Manual toggle follows the phone, not a local mute bit.
+                if(playing)i=1;
+                else if(paused)i=0;
+                else if((mask&3)==1)i=0;
+                else if((mask&3)==2)i=1;
+                else if(!toggle)return null;
+            }
+            if(i!=7 && (mask&(1<<i))==0)return null;
+            if(ios){
+                byte op=i==7?(byte)2:apple[i];
+                if(i<2 && toggle && !direct[i]){
+                    if(automatic && (i==1?!playing:!paused))return null;
+                    op=2;
+                }
+                payload=new byte[]{op};
+            }else if(i==5 || i==6){
+                int delta=i==5?seconds:-seconds;
+                if(relative)payload=Relative(delta);
+                else if(Writable(timeline) && positionKnown){
+                    int target=(int)Math.Max(0L,Math.Min(duration>0?duration:Int32.MaxValue,(long)Position()+delta*1000));
+                    endpoint=timeline;
+                    payload=BitConverter.GetBytes(target/10);
+                }else return null;
+            }else if(i<standard.Length)payload=new byte[]{standard[i]};
+            else return null;
+        }
+        return payload;
+    }
+    async Task Send(GattCharacteristic cmd,bool ios,int i,int seconds,bool automatic=false){
+        var endpoint=cmd;
+        var payload=Packet(ref endpoint,ios,i,seconds,automatic);
+        if(payload==null){detail=names[i]+" unavailable";Host.Log(detail);return;}
+        if(!Writable(endpoint))return;
+        await Write(endpoint,payload);
+        detail=names[i]+" sent";
+        Host.Log(kind+" "+(automatic?"auto ":"")+detail);
+    }
+    readonly bool[] direct={true,true};
     async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision) {
         bool ios=s.Uuid==ams;
         var cmd=await Get(s,ios?remote:Id(0x2BA4));
-        byte[] codes=ios?apple:standard;
+        if(!Writable(cmd))throw new IOException("No writable control point");
         if(ios) {
-            if(cmd!=null) await Listen(cmd,b=>{lock(this)mask=apple.Select((v,i)=>b.Contains(v)?1<<i:0).Sum();});
-            var data=await Get(s,update);
-            if(data!=null){
-                var full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
-                await Listen(data,b=>{var pending=UpdateApple(full,b,ct);});
-                await Write(data,2,0,1,2,3);
-                await Write(data,0,1);
-            }
-        } else {
-            foreach(int id in new[]{0x2B97,0x2B98,0x2B99,0x2BA3}) {
-                var c=await Get(s,Id(id));
-                if(c==null)continue;
-                if(c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify))await Listen(c,b=>Standard(id,b));
-                if(c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)){
-                    var r=await c.ReadValueAsync(BluetoothCacheMode.Uncached);
-                    if(r.Status==GattCommunicationStatus.Success)Standard(id,Bytes(r.Value));
+            // Some players never publish an initial command list. Allow standard
+            // AMS transport requests until a real capabilities update arrives.
+            lock(this)mask=15;
+            try{await Listen(cmd,Commands);}
+            catch(Exception){Host.Log("AMS command list unavailable");}
+            try{
+                var data=await Get(s,update);
+                if(data!=null){
+                    var full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
+                    await Listen(data,b=>{var pending=UpdateApple(full,b,ct);});
+                    await Write(data,0,1);
+                    await Write(data,2,0,2,3);
                 }
+            }catch(Exception){Host.Log("AMS metadata unavailable, retaining manual controls");}
+        } else {
+            foreach(int id in new[]{0x2BA3,0x2B97,0x2B98,0x2B99}) {
+                ct.ThrowIfCancellationRequested();
+                try{
+                    var c=await Get(s,Id(id));
+                    if(c==null)continue;
+                    if(id==0x2B99)timeline=c;
+                    if(c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify))await Listen(c,b=>Standard(id,b));
+                    if(c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)){
+                        var r=await c.ReadValueAsync(BluetoothCacheMode.Uncached);
+                        if(r.Status==GattCommunicationStatus.Success)Standard(id,Bytes(r.Value));
+                    }
+                }catch(Exception){Host.Log("MCS field unavailable "+id);}
             }
             var supported=await Get(s,Id(0x2BA5));
-            if(cmd!=null && supported!=null){
+            Opcodes(0);
+            if(supported!=null){
                 var r=await supported.ReadValueAsync(BluetoothCacheMode.Uncached);
-                if(r.Status==GattCommunicationStatus.Success && r.Value.Length>=4){
-                    uint bits=BitConverter.ToUInt32(Bytes(r.Value),0);
-                    mask=((int)bits&3)|((bits&(1u<<12))!=0?4:0)|((bits&(1u<<11))!=0?8:0);
-                }
+                if(r.Status==GattCommunicationStatus.Success && r.Value.Length>=4)Opcodes(BitConverter.ToUInt32(Bytes(r.Value),0));
+                if(supported.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify))
+                    await Listen(supported,b=>{if(b.Length>=4)Opcodes(BitConverter.ToUInt32(b,0));});
             }
         }
         ct.ThrowIfCancellationRequested();
-        var events=names.Select(n=>new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\GTAVI.Bluetooth."+n+".1")).ToArray();
-        try {
-            kind=ios?"AMS":"MCS";
-            current=this;
-            var covers=Task.Run(()=>Covers(ct));
-            var follow=new Follow();
-            using(var signals=new GameSignals(ParentPid))
-            while(!ct.IsCancellationRequested && revision==bindingRevision && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
-                bool manual=false;
-                for(int i=0;i<codes.Length;++i){
-                    if(!events[i].WaitOne(0))continue;
-                    manual=true;
-                    follow.Cancel();
-                    if(cmd!=null && (mask&(1<<i))!=0 && !ct.IsCancellationRequested)await Write(cmd,codes[i]);
-                }
-                if(!manual && cmd!=null && !ct.IsCancellationRequested){
-                    int action;
-                    lock(this)action=signals.Poll(follow,playing,paused,mask,song);
-                    if(action!=Follow.None){
-                        try {await Write(cmd,codes[action]);}
-                        catch(Exception){follow.Cancel();Host.Log("Automatic phone command unavailable");}
+        if(revision!=bindingRevision)return;
+        using(var plus=new Semaphore(0,120,@"Local\GTAVI.Bluetooth.Forward.Seconds"))
+        using(var minus=new Semaphore(0,120,@"Local\GTAVI.Bluetooth.Back.Seconds"))
+        using(var signals=new GameSignals(ParentPid)){
+            var events=Enumerable.Range(0,names.Length).Select(i=>new EventWaitHandle(false,EventResetMode.AutoReset,EventName(i))).ToArray();
+            try {
+                kind=ios?"AMS":"MCS";
+                current=this;
+                Host.Log(kind+" active, mask "+mask);
+                var covers=Task.Run(()=>Covers(ct));
+                var follow=new Follow();
+                while(!ct.IsCancellationRequested && revision==bindingRevision && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
+                    int ix=Array.FindIndex(events,e=>e.WaitOne(0));
+                    bool manual=ix>=0;
+                    if(manual)follow.Cancel();
+                    else lock(this)ix=signals.Poll(follow,playing,paused,mask,song);
+                    if(ix>=0 && !ct.IsCancellationRequested && revision==bindingRevision){
+                        int seconds=ix==5?Seconds(plus):ix==6?Seconds(minus):0;
+                        try{await Send(cmd,ios,ix,seconds,!manual);}
+                        catch(Exception ex){
+                            follow.Cancel();
+                            detail=names[ix]+" rejected";
+                            Host.Log(kind+" "+detail+" "+ex.Message);
+                        }
                     }
+                    await Task.Delay(60,ct);
                 }
-                await Task.Delay(80,ct);
+            } finally {
+                foreach(var e in events)e.Dispose();
+                Interlocked.CompareExchange(ref current,new Media(),this);
             }
-        } finally {
-            foreach(var e in events)e.Dispose();
-            Interlocked.CompareExchange(ref current,new Media(),this);
         }
     }
     async Task Covers(CancellationToken ct) {
@@ -212,35 +280,6 @@ sealed class Media {
             }
         } catch(Exception){ /* audio and controls remain independent */ }
     }
-    public static async Task Run(DeviceInformation phone,CancellationToken token) {
-        while(!token.IsCancellationRequested) {
-            int revision=bindingRevision;
-            try {
-                var all=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
-                paired=all.Where(p=>!string.IsNullOrWhiteSpace(p.Name)).ToArray();
-                var match=all.Where(p=>!string.IsNullOrWhiteSpace(p.Name) && string.Equals(p.Name,phone.Name,StringComparison.OrdinalIgnoreCase)).ToArray();
-                if(File.Exists(BindingFile)){
-                    var binding=File.ReadAllLines(BindingFile);
-                    if(binding.Length==2 && binding[0]==phone.Id && binding[1]!="")match=all.Where(p=>p.Id==binding[1]).ToArray();
-                }
-                if(match.Length==1) {
-                    using(var device=await BluetoothLEDevice.FromIdAsync(match[0].Id)){
-                        if(device!=null && device.ConnectionStatus==BluetoothConnectionStatus.Connected)foreach(var guid in new[]{ams,Id(0x1849),Id(0x1848)}) {
-                            token.ThrowIfCancellationRequested();
-                            if(device.ConnectionStatus!=BluetoothConnectionStatus.Connected)break;
-                            var result=await device.GetGattServicesForUuidAsync(guid);
-                            if(result.Status!=GattCommunicationStatus.Success || result.Services.Count==0)continue;
-                            using(var s=result.Services[0])await new Media().Service(s,device,token,revision);
-                            break;
-                        }
-                    }
-                }
-            } catch(OperationCanceledException){return;}
-              catch(Exception e){Host.Log("BLE "+e.GetType().Name+" "+e.HResult.ToString("X8"));}
-            // Do not probe or reopen BLE after a drop. An explicit binding change is required.
-            while(revision==bindingRevision)await Task.Delay(500,token);
-        }
-    }
     static void Put(MemoryMappedViewAccessor v,int offset,string s) {
         var b=Encoding.UTF8.GetBytes(s);
         int n=Math.Min(255,b.Length);
@@ -261,7 +300,8 @@ sealed class Media {
                     lock(m) {
                         v.Write(0,0x32495442);v.Write(4,m.mask);v.Write(8,m.duration);v.Write(12,m.Position());
                         v.Write(16,m.image);v.Write(20,m.art==null?0:m.art.Length);v.Write(24,Clock());
-                        Put(v,32,state());Put(v,288,m.title);Put(v,544,m.artist);
+                        var label=state();
+                        Put(v,32,label+(label.StartsWith("Connected: ")?" | "+Summary:""));Put(v,288,m.title);Put(v,544,m.artist);
                         if(m.art!=null && m.image!=last)v.WriteArray(800,m.art,0,m.art.Length);
                         last=m.image;
                     }
@@ -274,15 +314,40 @@ sealed class Media {
         current=new Media{title="Test",artist="Artist",duration=90000,position=32500,mask=15,image=7,art=new byte[]{1,2,123}};
         using(var cts=new CancellationTokenSource()){
             var publisher=Task.Run(()=>Publish(()=>"Fixture",cts.Token));
+            using(var toggle=new EventWaitHandle(false,EventResetMode.AutoReset,EventName(7)))
+            using(var next=new EventWaitHandle(false,EventResetMode.AutoReset,EventName(2)))
+            using(var back=new EventWaitHandle(false,EventResetMode.AutoReset,EventName(6)))
+            using(var seconds=new Semaphore(0,120,@"Local\GTAVI.Bluetooth.Back.Seconds"))
             using(var process=Process.Start(new ProcessStartInfo(reader,"meta"){UseShellExecute=false})){
                 if(!process.WaitForExit(8000))return 9;
                 cts.Cancel();
+                if(process.ExitCode==0 && (!toggle.WaitOne(0) || !next.WaitOne(0) || !back.WaitOne(0) || Seconds(seconds)!=13))return 17;
                 return process.ExitCode;
             }
         }
     }
     internal static void Test() {
         Follow.Test();
+        var remoteTest=new Media();
+        remoteTest.Commands(new byte[]{2,3,4,9,10});
+        if(remoteTest.mask!=111 || !remoteTest.toggle || remoteTest.direct[1])throw new Exception("Toggle-only AMS");
+        GattCharacteristic target=null;
+        if(remoteTest.Packet(ref target,true,7,0)[0]!=2 || remoteTest.Packet(ref target,true,2,0)[0]!=3 ||
+           remoteTest.Packet(ref target,true,3,0)[0]!=4 || remoteTest.Packet(ref target,true,5,5)[0]!=9 ||
+           remoteTest.Packet(ref target,true,6,5)[0]!=10)throw new Exception("AMS packets");
+        remoteTest.Commands(new byte[]{1,3});
+        if(remoteTest.mask!=6 || remoteTest.toggle)throw new Exception("Dynamic AMS");
+        remoteTest.Opcodes(0x1823);
+        if(remoteTest.mask!=111 || !Relative(-5).SequenceEqual(new byte[]{16,12,254,255,255}) ||
+           !Relative(12).SequenceEqual(new byte[]{16,176,4,0,0}))throw new Exception("MCS offset");
+        if(remoteTest.Packet(ref target,false,2,0)[0]!=49 || remoteTest.Packet(ref target,false,3,0)[0]!=48 ||
+           !remoteTest.Packet(ref target,false,6,5).SequenceEqual(Relative(-5)))throw new Exception("MCS packets");
+        remoteTest.Commands(new byte[]{0,1,3,4});
+        if(!SameName("Amir’s iPhone ", "Amir's iPhone") || SameName("Phone","Other Phone"))throw new Exception("Name");
+        remoteTest.Apple(new byte[]{0,1,0,49,44,49,44,49});
+        if(!remoteTest.playing || remoteTest.paused || remoteTest.Packet(ref target,true,7,0)[0]!=1)throw new Exception("Playing");
+        remoteTest.Apple(new byte[]{0,1,0,48,44,48,44,49});
+        if(remoteTest.playing || !remoteTest.paused || remoteTest.Packet(ref target,true,7,0)[0]!=0)throw new Exception("Paused");
         var m=new Media();
         m.Apple(new byte[]{2,2,0,65});m.Apple(new byte[]{2,3,0,49,46,53});m.Apple(new byte[0]);
         if(m.title!="A" || m.duration!=1500)throw new Exception();

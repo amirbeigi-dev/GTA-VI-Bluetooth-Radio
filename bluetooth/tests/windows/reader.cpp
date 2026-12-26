@@ -6,6 +6,8 @@
 #include <string>
 #include <iostream>
 #include <memory>
+#include <algorithm>
+#include "../../../src/bt_commands.inc"
 #include <vector>
 #include "../../../src/bt_ring.hpp"
 
@@ -25,7 +27,12 @@ int main(int argc,char**) {
         for(int i=0;i<20;i++){
             if(phone.poll(GetTickCount64()) && phone.title=="Test" && phone.artist=="Artist" &&
                 phone.duration==90000 && phone.position==32500 && phone.caps==15 &&
-                phone.art && phone.art->size()==3 && (*phone.art)[2]==123)return 0;
+                phone.art && phone.art->size()==3 && (*phone.art)[2]==123){
+                phone_event(L"Local\\GTAVI.Bluetooth.Toggle.1");
+                phone_event(L"Local\\GTAVI.Bluetooth.Next.1");
+                phone_seek(-13000);
+                return 0;
+            }
             Sleep(100);
         }
         return 8;

@@ -2856,7 +2856,7 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
         return names;
     };
     if(custom){
-        bind(phone && (caps&3)!=3?"Local pause":"Play / pause",g_cfg.key_pause,icon(g_cfg.pad_pause));
+        bind(phone && !(caps&3)?"Local pause":"Play / pause",g_cfg.key_pause,icon(g_cfg.pad_pause));
         if(g_cfg.pad_wheel_pause && g_cfg.pad_wheel_pause!=g_cfg.pad_pause)
             bind(pause_shares_repeat()?std::string("Play / pause"):fm::hold_label("Play / pause",g_cfg.pause_hold_seconds),
                  0,icon(g_cfg.pad_wheel_pause));
@@ -2904,6 +2904,20 @@ EdgeKeys g_keys;
 
 bool g_custom_on = false;              // hotkey mode toggle
 bool g_user_paused = false;            // pause/play button
+
+void transport_button() {
+    auto& engine=cur_engine();
+    if(engine.bluetooth_selected() && (engine.bluetooth_caps()&3)){
+        // Let the handset decide play/pause. A local mute can otherwise survive
+        // a phone-side resume and also arm the automatic pause logic.
+        if(g_user_paused){g_user_paused=false;engine.bluetooth_pause(false);}
+        else engine.bluetooth_toggle();
+        return;
+    }
+    g_user_paused=!g_user_paused;
+    if(engine.bluetooth_selected())note("Local only - open Phone controls in the tray");
+    else logf("custom-radio: %s",g_user_paused?"paused":"playing");
+}
 
 // Your pause holds until you press play, switch the music source or turn the radio back on:
 // those mean you want to hear Custom again (it stayed silent before).
@@ -4326,7 +4340,7 @@ void VISE_CALL on_tick(void*, double dt)
         if (g_cfg.now_playing) g_np.source_switched(-1, g_engine.now_playing_seq(), g_source_ms);
     }
 
-    if (k_pause && custom_selected_prev) { g_user_paused = !g_user_paused; cur_engine().bluetooth_pause(g_user_paused); logf("custom-radio: %s", g_user_paused ? "paused" : "playing"); }
+    if (k_pause && custom_selected_prev) transport_button();
 
     // Observe the game's wheel and speaker queries even if text replacement
     // is off. The observer returns the original labels in compatibility mode.
@@ -4797,11 +4811,10 @@ void VISE_CALL on_tick(void*, double dt)
                                   wheel_buttons,now,now);
         const int step=normal?normal:pair;
         if(normal)gestures={};
-        if(held_on_wheel.pause) {
-            g_user_paused=!g_user_paused;
-            cur_engine().bluetooth_pause(g_user_paused);
-            logf("custom-radio: %s (held on the wheel)",g_user_paused?"paused":"playing");
-        }
+        if(held_on_wheel.pause)transport_button();
+        if(player.bluetooth_selected() && ((action==m::next && !(capabilities&4)) ||
+           (action==m::previous && !(capabilities&8))))
+            note("Skip unavailable - check Phone controls");
         if(held_on_wheel.repeat)toggle_repeat("held on the wheel");
         // Shared with the wheel's hold-to-repeat button: a press repeats only with the wheel
         // closed; on the open wheel the hold does it, once.
@@ -4818,7 +4831,7 @@ void VISE_CALL on_tick(void*, double dt)
             g_np.skipped(g_cur_x,now);
             logf("custom-radio: %s track (%s%s)",step>0?"next":"previous",g_cur_x>=0?"your station ":"Custom",
                  g_cur_x>=0?g_extras[g_cur_x].name.c_str():"");
-        }else if(seek)cur_engine().seek_by(seek*1000);
+        }else if(seek && (capabilities&(seek>0?32:64)))cur_engine().seek_by(seek*1000);
     }
 
     // Out of the car: keep playing from it while its radio stays on (engine running) on Custom,

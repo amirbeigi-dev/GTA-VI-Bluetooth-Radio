@@ -944,15 +944,13 @@ void RadioEngine::set_source_volume(int i, int v)
     if (i >= 0 && i < kMaxStations) src_volume_[i] = std::clamp(v, -1, 100);
 }
 
-// No implicit transport commands on game pause or vehicle exit.
-static void phone_event(const wchar_t* name) {
-    if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, name)) {
-        SetEvent(ev);
-        CloseHandle(ev);
-    }
-}
+// Explicit user commands. The companion handles automatic pause separately.
+#include "bt_commands.inc"
 void RadioEngine::bluetooth_repeat() {
     if(bluetooth_selected())phone_event(L"Local\\GTAVI.Bluetooth.Repeat.1");
+}
+void RadioEngine::bluetooth_toggle() {
+    if(bluetooth_selected())phone_event(L"Local\\GTAVI.Bluetooth.Toggle.1");
 }
 void RadioEngine::bluetooth_pause(bool paused) {
     if (bluetooth_selected())
@@ -1014,7 +1012,7 @@ void RadioEngine::set_files(std::vector<std::wstring> files)
 void RadioEngine::seek_by(int ms)
 {
     if(bluetooth_selected()){
-        phone_event(ms>0?L"Local\\GTAVI.Bluetooth.Forward.1":L"Local\\GTAVI.Bluetooth.Back.1");
+        phone_seek(ms);
         return;
     }
     if (is_spotify(station_.load())) spotify_seek_by(ms);
