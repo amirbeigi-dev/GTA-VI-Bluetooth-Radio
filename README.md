@@ -13,7 +13,7 @@ Run **bluetooth/Test-Bluetooth.cmd** before installing anything in the game. Onl
 
 ## VODKA setup and recovery
 
-[Download the Windows manager](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/setup-v0.1.0-alpha.1) · [Backup and restore guide](bluetooth/setup/README.md)
+[Download the Windows manager](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/setup-v0.1.0-alpha.2) · [Backup and restore guide](bluetooth/setup/README.md)
 
 After a successful probe, close the game and launcher. Extract the manager outside the runner folder. Open **Radio-Manager.cmd** and select **vodka.exe**. It checks for VISE, verifies any pre-existing Custom Radio backup before replacement and can toggle or restore the radio. Choose **1** separately for a copy of a known save directory. The Native mods switch does not control VISE.
 

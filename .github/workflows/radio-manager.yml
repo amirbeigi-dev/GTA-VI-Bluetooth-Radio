@@ -16,6 +16,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify the launcher with an internet-marked script
+        shell: powershell
+        run: .\bluetooth\setup\Test-Launcher.ps1
       - name: Check pinned release digests and exercise recovery in temporary directories
         shell: powershell
         run: |
@@ -31,20 +34,23 @@ jobs:
           Copy-Item "$files\receiver" kit -Recurse
           Copy-Item "$files\*.cmd","$files\LICENSE","$files\VERSION","$files\QUICKSTART.md" kit
           Copy-Item bluetooth/setup/Manager.ps1,bluetooth/setup/Radio-Manager.cmd,bluetooth/setup/README.md kit
-          Compress-Archive -Path kit/* -DestinationPath Bluetooth-Radio-Manager-0.1.0-alpha.1.zip
-          $archive=Get-Item Bluetooth-Radio-Manager-*.zip
-          "$((Get-FileHash $archive.FullName).Hash.ToLower())  $($archive.Name)" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path kit/* -DestinationPath Bluetooth-Radio-Manager-0.1.0-alpha.2.zip
+          Compress-Archive -LiteralPath kit/Radio-Manager.cmd -DestinationPath Launcher-Fix-0.1.0-alpha.2.zip
+          Get-Item Bluetooth-Radio-Manager-*.zip,Launcher-Fix-*.zip | ForEach-Object {
+            "$((Get-FileHash $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: radio-manager
           path: |
             Bluetooth-Radio-Manager-*.zip
+            Launcher-Fix-*.zip
             SHA256SUMS.txt
           if-no-files-found: error
   prerelease:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      startsWith(github.event.head_commit.message, 'release(manager): setup-v0.1.0-alpha.1')
+      startsWith(github.event.head_commit.message, 'release(manager): setup-v0.1.0-alpha.2')
     needs: test
     permissions:
       contents: write
@@ -57,4 +63,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create setup-v0.1.0-alpha.1 Bluetooth-Radio-Manager-*.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio Manager 0.1.0-alpha.1 for VODKA' --notes 'Includes Bluetooth Radio alpha.2. Extract to a separate folder and run Radio-Manager.cmd. Select vodka.exe with the game and launcher closed. Use 1 for a separate copy of a known save folder, 2 for installation with automatic backup, 3 to toggle the radio or 4 to restore. Before installing on a clean runner, review the optional VISE download and the files listed in the prompt. [Setup and recovery](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/blob/setup-v0.1.0-alpha.1/bluetooth/setup/README.md). Windows fixture tests only. Actual game and launcher compatibility are unverified.'
+          gh release create setup-v0.1.0-alpha.2 Bluetooth-Radio-Manager-*.zip Launcher-Fix-*.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio Manager 0.1.0-alpha.2 for VODKA' --notes 'For existing Manager alpha.1 installs, extract Launcher-Fix and replace only Radio-Manager.cmd. Otherwise use the full manager ZIP. The launcher checks the exact Manager.ps1 hash before asking permission to remove its Internet mark. No permanent execution policy changes. Includes Bluetooth Radio alpha.2. Extract to a separate folder and run Radio-Manager.cmd. Select vodka.exe with the game and launcher closed. Use 1 for a separate copy of a known save folder, 2 for installation with automatic backup, 3 to toggle the radio or 4 to restore. Before installing on a clean runner, review the optional VISE download and the files listed in the prompt. [Setup and recovery](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/blob/setup-v0.1.0-alpha.2/bluetooth/setup/README.md). Windows fixture tests only. Actual game and launcher compatibility are unverified.'
