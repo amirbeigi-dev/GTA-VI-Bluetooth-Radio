@@ -75,7 +75,8 @@ public:
     void next_station();
     void prev_station();
     void next_track();                // local music: next file; stream: next station
-    void prev_track();                // local music: previous file (restart if >3 s in); stream: previous station
+    bool track_buttons() const { const int i=station_index();return i>=0 && i<count() && (!is_stream(i)||bluetooth_selected()||is_spotify(i)); }
+    void prev_track(bool force_previous=false);                // local music: previous file (restart if >3 s in); stream: previous station
     void change_volume(int delta);
     void set_volume(int v);           // of the sources without a volume of their own
     // A group of stations: each source has its own volume and shuffle (-1 = the ones all sources share).

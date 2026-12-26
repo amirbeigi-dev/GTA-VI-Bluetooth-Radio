@@ -1,3 +1,4 @@
+#include "trigger_pair.hpp"
 // plugin.cpp  --  GTA6 Custom Radio, a VISE plugin (GTA VI 1.0.2.1, PC runners)
 //
 // Built on mastersword64/GTA6-FM (PS5 payload), ported to a VISE .asi plugin.
@@ -168,6 +169,7 @@ struct Config {
     WORD pad_next = 0;   // next music source (Local / YouTube links), any time; X on the open wheel does it too
     WORD pad_prev = 0;
     WORD pad_vol_up = 0, pad_vol_down = 0, pad_shuffle = 0, pad_repeat = 0;
+    int trigger_gap = 320;
     int  scrub_step = 5;                              // seconds per step
     int  key_scrub_fwd = 'O', key_scrub_back = 'U';
     int  key_shuffle = 0, key_repeat = 0;
@@ -880,6 +882,7 @@ Config parse_config(const std::string& text)
         else if (k == "YOUTUBE_PRELOAD") c.yt_preload = upper(v) == "SONGS" ? 1 : upper(v) == "SIZE" ? 2 : 0;
         else if (k == "YOUTUBE_PRELOAD_SONGS") c.yt_preload_songs = std::clamp(atoi(v.c_str()), 1, 1000);
         else if (k == "YOUTUBE_PRELOAD_MB") c.yt_preload_mb = std::clamp(atoi(v.c_str()), 50, 1000000);
+        else if (k == "TRIGGER_DOUBLE_TAP_MS") c.trigger_gap = atoi(v.c_str())<=0 ? 0 : std::clamp(atoi(v.c_str()),200,500);
         else if (k == "SCRUB_STEP_SECONDS") c.scrub_step = std::clamp(atoi(v.c_str()), 1, fm::menu::max_seek_step_seconds);
         else if (k == "SONG_BAR") c.song_bar = atoi(v.c_str()) != 0;
         else if (k == "BAR_X") c.bar_x = (float)atof(v.c_str());
@@ -2788,8 +2791,9 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
                  0,pad_name(g_cfg.pad_wheel_pause));
         if(g_cfg.pad_wheel_hold_repeat && (caps&16))
             bind(fm::hold_label(phone?"Cycle repeat":"Repeat song",g_cfg.repeat_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_repeat));
-        if(caps&4)bind("Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
-        if(caps&8)bind("Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
+        const bool trigger_hint=in_car_custom && !speaker && g_cfg.trigger_gap && cur_engine().track_buttons() && device!=1;
+        if(caps&4)bind(trigger_hint?(xbox_names()?"Next song (2x RT)":"Next song (2x R2)"):"Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
+        if(caps&8)bind(trigger_hint?(xbox_names()?"Previous (2x LT)":"Previous (2x L2)"):"Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
         if(caps&32)bind("Seek forward",g_cfg.key_scrub_fwd,xbox_names()?"RT":"R2");
         if(caps&64)bind("Seek back",g_cfg.key_scrub_back,xbox_names()?"LT":"L2");
     }
@@ -4662,9 +4666,17 @@ void VISE_CALL on_tick(void*, double dt)
         // spaces the queries out past the 120 ms check and taps were sometimes lost.
         const bool wheel_buttons=wheel_input_open(sample!=0,sample,now);
         held_on_wheel=wheel_holds.poll(input && wheel_buttons,g_pad_now,now);
-        const int step=track_step((k_ntrack && selected_for_skip) || held_on_wheel.next_song,
+        static fm::TriggerPair taps;
+        auto& player=cur_engine();
+        const bool gestures=g_cfg.trigger_gap && wheel && player.track_buttons();
+        const bool listening=gestures && allowed && wheel_buttons && focused && !g_user_paused && !session.fade.exiting;
+        int pair=taps.poll(listening?(g_cur_x+1)*65536+player.station_index():-1,now,g_lt,g_rt,g_cfg.trigger_gap);
+        if(player.bluetooth_selected() && pair && !(player.bluetooth_caps()&(pair>0?4:8)))pair=0;
+        const int normal=track_step((k_ntrack && selected_for_skip) || held_on_wheel.next_song,
                                   (k_ptrack && selected_for_skip) || held_on_wheel.prev_song,
                                   wheel_buttons,now,now);
+        const int step=normal?normal:pair;
+        if(normal)taps={};
         if(held_on_wheel.pause) {
             g_user_paused=!g_user_paused;
             cur_engine().bluetooth_pause(g_user_paused);
@@ -4675,10 +4687,12 @@ void VISE_CALL on_tick(void*, double dt)
         // closed; on the open wheel the hold does it, once.
         else if(pad_repeat_on_hold && input && !wheel_buttons && pad_combo(g_cfg.pad_repeat))toggle_repeat("shortcut");
         const auto held_key=[&](int key){return focused && key && (GetAsyncKeyState(key)&0x8000);};
-        const int seek=wheel_seek.poll(allowed && sample && (g_active || x_here()) && !g_user_paused && !step,sample,now,g_lt,g_rt,
+        const int seek=wheel_seek.poll(allowed && sample && (g_active || x_here()) && !g_user_paused && !step,sample,now,
+                                       gestures?BYTE(listening && taps.holding && taps.down<0?g_lt:0):g_lt,
+                                       gestures?BYTE(listening && taps.holding && taps.down>0?g_rt:0):g_rt,
                                        held_key(g_cfg.key_scrub_fwd),held_key(g_cfg.key_scrub_back),g_cfg.scrub_step);
         if(step) {
-            if(step>0)cur_engine().next_track(); else cur_engine().prev_track();
+            if(step>0)cur_engine().next_track(); else cur_engine().prev_track(pair<0 && !normal);
             g_np.skipped(g_cur_x,now);
             logf("custom-radio: %s track (%s%s)",step>0?"next":"previous",g_cur_x>=0?"your station ":"Custom",
                  g_cur_x>=0?g_extras[g_cur_x].name.c_str():"");

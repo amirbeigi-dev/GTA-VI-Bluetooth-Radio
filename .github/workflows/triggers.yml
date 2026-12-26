@@ -1,0 +1,62 @@
+name: Double tap controls
+on:
+  push:
+    branches: [main]
+    paths: [bluetooth/controller/**, .github/workflows/triggers.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: letilav0/VISE
+          ref: 331c34c436040ece900668ce9da5e3d89cd6210f
+          persist-credentials: false
+          path: vise-sdk-src
+      - run: cmake -S . -B build/mod -A x64 -DVISE_ROOT="${{ github.workspace }}/vise-sdk-src" -DGTA6CR_DEV_BUILD=OFF
+      - run: cmake --build build/mod --config Release --target gta6-custom-radio gta6cr_vise_abi --parallel 4
+      - run: build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path "build/mod/modules/Release/gta6-custom-radio.asi").Path
+      - name: Patch and restore Windows fixtures
+        run: |
+          $root=${env:ProgramFiles(x86)}
+          $vs=& "$root\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+          $exe='Bluetooth-Radio-Triggers-0.2.2-alpha.1.exe'
+          & "$vs\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /target:winexe /main:PatchEntry /platform:x64 /optimize+ "/out:$exe" /resource:build/mod/modules/Release/gta6-custom-radio.asi,Plugin.bin /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll bluetooth/installer/Setup.cs bluetooth/controller/Update.cs
+          if($LASTEXITCODE){throw 'Patch compilation failed'}
+          $p=Start-Process -FilePath "./$exe" -ArgumentList '--test' -Wait -PassThru
+          if($p.ExitCode){Get-Content hotfix-error.txt;throw 'Restore test failed'}
+          "$((Get-FileHash $exe).Hash.ToLower())  $exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: controller-update
+          path: |
+            Bluetooth-Radio-Triggers-*.exe
+            SHA256SUMS.txt
+  gestures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: g++ -std=c++20 -Wall -Werror bluetooth/tests/triggers.cpp -o /tmp/triggers && /tmp/triggers
+  publish:
+    needs: [test, gestures]
+    if: >-
+      startsWith(github.event.head_commit.message, 'release(controller): 0.2.2-alpha.1')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: controller-update
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create bt-v0.2.2-alpha.1 Bluetooth-Radio-Triggers-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.2.2-alpha.1 | Controller update' --notes 'For existing Bluetooth Radio 0.2.0 or 0.2.1 installs. Close VODKA, run this unsigned updater and select vodka.exe. Open the car radio wheel. Tap R2 twice for next or L2 twice for previous. Hold for seek. Re-run to restore before uninstalling the base package. Only the ASI changes.'

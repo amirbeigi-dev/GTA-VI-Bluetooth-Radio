@@ -1,4 +1,6 @@
 # GTA VI Bluetooth Radio
+**[Controller update 0.2.2](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.2.2-alpha.1)** · Open the vehicle wheel on Custom or Bluetooth. Double-tap R2/RT for next or L2/LT for previous. Hold 230 ms to seek. Set trigger_double_tap_ms=320 in radio.ini (200–500, 0 disables). Bluetooth requires phone transport support. Run the updater again to restore the ASI before using the base uninstaller.
+
 **Already on 0.2.0-alpha.1?** [Apply the connection update](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.2.1-alpha.1). Close VODKA and select vodka.exe. This also sets [vise] update_reminder=false, disabling the VISE update check. Run the updater again to undo before restoring the original package.
 
 

@@ -969,13 +969,13 @@ void RadioEngine::next_track()
     station_gen_++;
 }
 
-void RadioEngine::prev_track()
+void RadioEngine::prev_track(bool force_previous)
 {
     if (bluetooth_selected()) { phone_event(L"Local\\GTAVI.Bluetooth.Previous.1"); return; }
     repeat_ = false;
     if (is_spotify(station_.load())) { spotify_prev(); return; }
     if (is_stream(station_.load())) { prev_station(); return; }
-    track_cmd_ = 2;
+    track_cmd_ = force_previous ? 3 : 2;
     station_gen_++;
 }
 
@@ -1582,9 +1582,9 @@ void RadioEngine::worker()
                     src_gen = -1;
                     continue;
                 }
-                if (track_cmd_.exchange(0) == 2 && st == src_station) {
-                    const bool restart = cur_rate_ && played > (uint64_t)cur_rate_ * 3;
-                    order_pos = restart ? cur_pos : (cur_pos > 0 ? cur_pos - 1 : 0);
+                if (const int cmd=track_cmd_.exchange(0); (cmd==2 || cmd==3) && st == src_station) {
+                    const bool restart = cmd==2 && cur_rate_ && played > (uint64_t)cur_rate_ * 3;
+                    order_pos = restart ? cur_pos : (cur_pos > 0 ? cur_pos - 1 : (cmd==3 && !order.empty()?order.size()-1:0));
                 }
                 // Radio clock: songs that "played" while you were away, passed over by their listed length.
                 while (clock_skip_s > 0 && clock_walk < kClockWalk && !order.empty()) {
@@ -1630,9 +1630,9 @@ void RadioEngine::worker()
                 }
             } else if (s.url.empty()) {
                 // "Previous": restart the current file if it has played > 3 s, else step back one.
-                if (track_cmd_.exchange(0) == 2 && st == src_station) {
-                    const bool restart = cur_rate_ && played > (uint64_t)cur_rate_ * 3;
-                    order_pos = restart ? cur_pos : (cur_pos > 0 ? cur_pos - 1 : 0);
+                if (const int cmd=track_cmd_.exchange(0); (cmd==2 || cmd==3) && st == src_station) {
+                    const bool restart = cmd==2 && cur_rate_ && played > (uint64_t)cur_rate_ * 3;
+                    order_pos = restart ? cur_pos : (cur_pos > 0 ? cur_pos - 1 : (cmd==3 && !order.empty()?order.size()-1:0));
                 }
                 // Local music: next file in the play order; skip unreadable files.
                 for (size_t tries = 0; tries < files_.size() && !src; ++tries) {
