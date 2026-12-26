@@ -29,6 +29,8 @@ jobs:
           persist-credentials: false
       - name: Compile and test automatic receiver
         run: ./bluetooth/host/Build.ps1
+      - name: Validate installer with fixture
+        run: ./bluetooth/installer/Build.ps1 -Fixture
       - name: Verify C# producer and native consumer in separate Windows processes
         shell: cmd
         run: call bluetooth\tests\windows\test.cmd
@@ -166,6 +168,9 @@ jobs:
           Copy-Item build/mod/modules/Release/gta6-custom-radio.asi "$dir/plugins/"
           build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path "$dir/plugins/gta6-custom-radio.asi").Path
           if ($LASTEXITCODE) { throw 'VISE ABI check failed' }
+          Rename-Item "$dir/plugins/gta6-custom-radio.asi" 'Bluetooth-Radio.asi'
+          ./bluetooth/host/Build.ps1 -Out "$dir/plugins/gta6-custom-radio"
+          ./bluetooth/installer/Build.ps1 -Dir $dir -Output "dist/Bluetooth-Radio-Setup-$v.exe"
           Copy-Item bluetooth/receiver $dir -Recurse
           Copy-Item bluetooth/*.cmd,bluetooth/VERSION,bluetooth/QUICKSTART.md,LICENSE $dir
           Copy-Item third_party/minhook/LICENSE.txt "$dir/LICENSE-MinHook.txt"
@@ -177,7 +182,7 @@ jobs:
           Copy-Item bluetooth/receiver $probe -Recurse
           Copy-Item bluetooth/Test-Bluetooth.cmd,bluetooth/Compare-Audio.cmd,bluetooth/QUICKSTART.md,bluetooth/VERSION,LICENSE $probe
           Compress-Archive -Path $probe -DestinationPath "$probe.zip"
-          Get-ChildItem dist/*.zip | ForEach-Object {
+          Get-ChildItem dist/*.zip,dist/*.exe | ForEach-Object {
             $hash=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)"
           } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
@@ -186,6 +191,7 @@ jobs:
           name: bluetooth-radio-x64
           path: |
             dist/*.zip
+            dist/*.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
   prerelease:
@@ -215,4 +221,4 @@ jobs:
           if [[ "$GITHUB_REF" = refs/heads/main && "$GITHUB_EVENT_NAME" = push ]]; then
             [[ "$(git log -1 --format=%s)" = "release(bluetooth): $tag" ]]
           fi
-          gh release create "$tag" packages/*.zip packages/SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "GTA VI Bluetooth Radio $tag" --notes-file bluetooth/CHANGELOG.md
+          gh release create "$tag" packages/*.zip packages/*.exe packages/SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "GTA VI Bluetooth Radio $tag" --notes-file bluetooth/CHANGELOG.md
