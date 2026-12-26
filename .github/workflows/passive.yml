@@ -1,8 +1,8 @@
-name: Passive receiver and mapping
+name: Bluetooth playback and setup
 on:
   push:
     branches: [main]
-    paths: [bluetooth/passive/**, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
+    paths: [bluetooth/host/**, bluetooth/installer/**, src/menu*.inc, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
 permissions:
   contents: read
 jobs:
@@ -26,21 +26,20 @@ jobs:
       - run: ./bluetooth/host/Build.ps1
       - shell: cmd
         run: call bluetooth\tests\windows\test.cmd
-      - name: Patch and restore Windows fixtures
+      - name: Install, upgrade and restore Windows fixtures
         run: |
-          $root=${env:ProgramFiles(x86)}
-          $vs=& "$root\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
-          $exe='Bluetooth-Radio-Update-0.3.0-alpha.1.exe'
-          & "$vs\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /target:winexe /main:PatchEntry /platform:x64 /optimize+ "/out:$exe" /resource:build/phone/BluetoothRadio.exe,Receiver.bin /resource:build/mod/modules/Release/gta6-custom-radio.asi,Plugin.bin /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll bluetooth/installer/Setup.cs bluetooth/passive/Update.cs
-          if($LASTEXITCODE){throw 'Patch compilation failed'}
-          $p=Start-Process -FilePath "./$exe" -ArgumentList '--test' -Wait -PassThru
-          if($p.ExitCode){Get-Content hotfix-error.txt;throw 'Restore test failed'}
+          $exe='Bluetooth-Radio-Setup-0.4.0-alpha.1.exe'
+          New-Item build/kit -ItemType Directory | Out-Null
+          Copy-Item package/plugins build/kit -Recurse
+          Copy-Item build/mod/modules/Release/gta6-custom-radio.asi build/kit/plugins/Bluetooth-Radio.asi
+          Copy-Item build/phone/BluetoothRadio.exe build/kit/plugins/gta6-custom-radio/
+          ./bluetooth/installer/Build.ps1 -Dir build/kit -Output "./$exe"
           "$((Get-FileHash $exe).Hash.ToLower())  $exe" | Set-Content SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: passive-update
+          name: radio-setup
           path: |
-            Bluetooth-Radio-Update-*.exe
+            Bluetooth-Radio-Setup-*.exe
             SHA256SUMS.txt
   gestures:
     runs-on: ubuntu-latest
@@ -73,16 +72,20 @@ jobs:
   publish:
     needs: [test, gestures, settings]
     if: >-
-      startsWith(github.event.head_commit.message, 'release(passive): 0.3.0-alpha.1')
+      startsWith(github.event.head_commit.message, 'release(sync): 0.4.0-alpha.1')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: passive-update
+          name: radio-setup
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create bt-v0.3.0-alpha.1 Bluetooth-Radio-Update-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.3.0-alpha.1 | Incoming audio and controller mapping' --notes 'For an existing 0.2.x install. Close VODKA, run the unsigned updater and select vodka.exe. Choose the PC on your paired phone. No automatic open or reconnect. A2DP availability depends on Windows and the phone. Use Controls > Controller Mapping in Custom Radio Settings. This updates both the ASI and receiver. Run again to undo before restoring older packages.'
+          gh release create bt-v0.4.0-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.4.0-alpha.1 | Auto-pause and resume' --notes 'Windows x64. One unsigned Setup EXE for new installations and upgrades from 0.2.x or 0.3.x. Close the game and VODKA including its tray icon, launch Setup and select vodka.exe. Keep the previous plugin enabled for upgrades. Missing VISE requires internet. Run Setup again to roll back.
+
+          In VODKA enable Mods → VISE → Plugins → Bluetooth-Radio.asi. Select the PC on the paired phone and tune to Bluetooth in the car.
+
+          Custom Radio Settings → Controls → Bluetooth auto-pause is on by default. Exit the vehicle, switch away or pause the game to pause a supported phone. Only confirmed automatic pauses can resume on return. AMS or MCS playback state and control are required. Audio-only connections cannot pause remotely. No automatic reconnect. Hardware validation pending.'

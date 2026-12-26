@@ -139,6 +139,7 @@ static class Host {
                 return 0;}
             int pid;
             if(args.Length!=1 || !int.TryParse(args[0],out pid))return 1;
+            Media.ParentPid=pid;
             bool first;
             using(var single=new Mutex(true,@"Local\GTAVI.Bluetooth.Host.2",out first))
             using(var parent=Process.GetProcessById(pid))

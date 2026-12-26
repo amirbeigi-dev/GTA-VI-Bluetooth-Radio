@@ -1,14 +1,12 @@
 # GTA VI Bluetooth Radio • Windows x64 alpha
 
-## Update an existing installation
+## Install or update
 
-Close VODKA and run Bluetooth-Radio-Update-0.3.0-alpha.1.exe once. Select vodka.exe. Use the same updater to restore both files before running any older uninstaller. For a new install, use the base package below and then apply this update.
+For 0.2.x and 0.3.x keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
 
-## One-time setup
+Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.4.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
 
-Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.2.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
-
-Use **VODKA → Mods → VISE → Plugins → Bluetooth-Radio.asi**. Native mods is a separate list. Turn on VISE and the plugin for the next launch. Keep the data directory named **plugins/gta6-custom-radio**. Existing radio.ini is preserved and needs game_sound=1 and separate_stations=1. Do not install both ASIs. The portable ZIP is an alternative for clean manual installs with VISE already present.
+Use **VODKA → Mods → VISE → Plugins → Bluetooth-Radio.asi**. Native mods is a separate list. Turn on VISE and the plugin for the next launch. Keep the data directory named **plugins/gta6-custom-radio**. Existing radio.ini is preserved and needs game_sound=1 and separate_stations=1. Do not install both ASIs.
 
 Play audio on the phone, choose the PC as its output and select Bluetooth on the vehicle wheel. Quit the game to close the receiver. If more than one source is paired, use the tray icon to select one. The receiver waits for the phone to open A2DP. Select the PC on your phone after switching away. Automatic reconnect and playback watchdogs are removed. Native Windows and phone behavior are independent.
 

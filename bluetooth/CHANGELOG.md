@@ -1,3 +1,8 @@
+# 0.4.0-alpha.1 • Bluetooth auto-pause
+
+- Add a live toggle to Controls. Use explicit Pause and Play only with reported playback state and supported commands. Ignore short gaps and cancel on manual controls, track changes or session loss.
+- Ship a single installer for clean setups and upgrades from 0.2.x and 0.3.x with a separate rollback receipt.
+
 # 0.3.0-alpha.1 • Incoming Bluetooth and controller mapping
 
 Apply Bluetooth-Radio-Update-0.3.0-alpha.1.exe to an existing 0.2.x installation with VODKA closed. Select vodka.exe. Run again to undo before using any prior uninstaller. This patch has its own release number, separate from the base installer.

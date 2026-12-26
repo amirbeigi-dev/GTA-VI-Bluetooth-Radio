@@ -43,7 +43,9 @@ sealed class Media {
     volatile string kind="Audio only";
     string title="",artist="";
     int duration,position,mask;
-    bool playing;
+    internal static int ParentPid;
+    int song;
+    bool playing,paused;
     readonly Stopwatch elapsed=new Stopwatch();
     byte[] art;
     static int artId;
@@ -71,7 +73,7 @@ sealed class Media {
     }
     void Track(string text) {
         if(title==text)return;
-        title=text; art=null; image=0;
+        ++song; title=text; art=null; image=0;
     }
     readonly SemaphoreSlim attributes=new SemaphoreSlim(1,1);
     readonly int[] notifications=new int[4];
@@ -95,13 +97,13 @@ sealed class Media {
         string value=Encoding.UTF8.GetString(b,3,b.Length-3).TrimEnd('\0');
         lock(this) {
             if(b[0]==2){
-                if(b[1]==0){if(artist!=value){art=null;image=0;}artist=value;}
+                if(b[1]==0){if(artist!=value){++song;art=null;image=0;}artist=value;}
                 if(b[1]==2)Track(value);
                 if(b[1]==3)duration=Ms(value);
             }
             if(b[0]==0 && b[1]==1) {
                 var parts=value.Split(',');
-                if(parts.Length==3){playing=parts[0]=="1";position=Ms(parts[2]);elapsed.Restart();}
+                if(parts.Length==3){playing=parts[0]=="1";paused=parts[0]=="0";position=Ms(parts[2]);elapsed.Restart();}
             }
         }
     }
@@ -110,7 +112,7 @@ sealed class Media {
             if(id==0x2B97) Track(Encoding.UTF8.GetString(b).TrimEnd('\0'));
             if(id==0x2B98 && b.Length==4) duration=Math.Max(0,BitConverter.ToInt32(b,0)*10);
             if(id==0x2B99 && b.Length==4) {position=Math.Max(0,BitConverter.ToInt32(b,0)*10);elapsed.Restart();}
-            if(id==0x2BA3 && b.Length>0) {position=Position();playing=b[0]==1;elapsed.Restart();}
+            if(id==0x2BA3 && b.Length>0) {position=Position();playing=b[0]==1;paused=b[0]==2;elapsed.Restart();}
         }
     }
     int Position()=>position+(playing?(int)elapsed.ElapsedMilliseconds:0);
@@ -156,9 +158,24 @@ sealed class Media {
             kind=ios?"AMS":"MCS";
             current=this;
             var covers=Task.Run(()=>Covers(ct));
+            var follow=new Follow();
+            using(var signals=new GameSignals(ParentPid))
             while(!ct.IsCancellationRequested && revision==bindingRevision && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
-                for(int i=0;i<codes.Length;++i)
-                    if(events[i].WaitOne(0) && cmd!=null && (mask&(1<<i))!=0 && !ct.IsCancellationRequested)await Write(cmd,codes[i]);
+                bool manual=false;
+                for(int i=0;i<codes.Length;++i){
+                    if(!events[i].WaitOne(0))continue;
+                    manual=true;
+                    follow.Cancel();
+                    if(cmd!=null && (mask&(1<<i))!=0 && !ct.IsCancellationRequested)await Write(cmd,codes[i]);
+                }
+                if(!manual && cmd!=null && !ct.IsCancellationRequested){
+                    int action;
+                    lock(this)action=signals.Poll(follow,playing,paused,mask,song);
+                    if(action!=Follow.None){
+                        try {await Write(cmd,codes[action]);}
+                        catch(Exception){follow.Cancel();Host.Log("Automatic phone command unavailable");}
+                    }
+                }
                 await Task.Delay(80,ct);
             }
         } finally {
@@ -265,6 +282,7 @@ sealed class Media {
         }
     }
     internal static void Test() {
+        Follow.Test();
         var m=new Media();
         m.Apple(new byte[]{2,2,0,65});m.Apple(new byte[]{2,3,0,49,46,53});m.Apple(new byte[0]);
         if(m.title!="A" || m.duration!=1500)throw new Exception();

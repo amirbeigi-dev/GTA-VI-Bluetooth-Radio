@@ -98,6 +98,7 @@ static partial class Setup {
                 Move(Combine(stage,f),Safe(f));installed.Add(f);
                 if(simulateFailure || Hash(Safe(f))!=checks[f])throw new IOException("Install verification failed "+f);
             }
+            File.WriteAllText(Combine(work,"sync-040"),"0.4.0-alpha.1");
             Directory.Move(work,State);
         }catch{
             foreach(var f in installed) Move(Safe(f),Combine(work,"failed",f));
@@ -145,6 +146,43 @@ static partial class Setup {
             throw;
         }
     }
+    const string syncDir=@".bt-radio\sync-040", syncHost=@"plugins\gta6-custom-radio\BluetoothRadio.exe";
+    static void UpdateSync(bool undo){
+        Closed();
+        var targets=new[]{Safe(syncHost),Safe(plugin)};
+        if(!Exists(plugin)||!Exists(syncHost)||variants.Count(Exists)!=1)throw new IOException("Enable the installed Bluetooth-Radio.asi first, then close VODKA.");
+        var dir=Safe(syncDir);
+        var temp=Safe(@".bt-radio\stage-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        var check=new string[4];
+        var recorded=undo?File.ReadAllLines(Safe(syncDir+@"\receipt")):null;
+        var stage=Combine(temp,"payload");
+        if(!undo)Unpack(stage);
+        for(int i=0;i<2;i++){
+            var next=Combine(temp,i+".new");
+            if(undo)File.Copy(Safe(syncDir+"\\"+i+".old"),next);
+            else File.Copy(Combine(stage,i==0?syncHost:plugin),next);
+            check[i]=Hash(targets[i]);check[i+2]=Hash(next);
+            if(undo && (recorded.Length!=4||recorded[i]!=check[i+2]||recorded[i+2]!=check[i]))
+                throw new IOException("Files changed since update. Backup preserved in "+dir);
+        }
+        File.WriteAllLines(Combine(temp,"receipt"),check);
+        Closed();
+        int done=0;
+        try{
+            for(int i=0;i<2;i++){
+                string prior=Combine(temp,i+".old");
+                File.Replace(Combine(temp,i+".new"),targets[i],prior);
+                ++done;
+                if(Hash(prior)!=check[i] || Hash(targets[i])!=check[i+2])throw new IOException("Verification failed");
+            }
+            if(undo)Directory.Move(dir,dir+"-restored-"+Guid.NewGuid().ToString("N"));
+            else Directory.Move(temp,dir);
+        }catch{
+            while(done>0){--done;File.Replace(Combine(temp,done+".old"),targets[done],null);}
+            throw;
+        }
+    }
     static void Test(){
         root=Combine(GetTempPath(),"Radio Fixture "+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -158,6 +196,17 @@ static partial class Setup {
             if(!Exists(old)||Exists(plugin))throw new Exception("Rollback");
             Apply(false);
             if(!Exists(plugin)||Exists(old)||File.ReadAllText(Safe(@"plugins\gta6-custom-radio\radio.ini"))!="old")throw new Exception("Upgrade");
+            if(!Exists(@".bt-radio\bluetooth-v2\sync-040"))throw new Exception("Missing version");
+            var asi=File.ReadAllBytes(Safe(plugin));
+            var host=File.ReadAllBytes(Safe(syncHost));
+            File.WriteAllText(Safe(plugin),"prior ASI");
+            File.WriteAllText(Safe(syncHost),"prior host");
+            UpdateSync(false);
+            if(!asi.SequenceEqual(File.ReadAllBytes(Safe(plugin))) || !host.SequenceEqual(File.ReadAllBytes(Safe(syncHost))))throw new Exception("Patch");
+            UpdateSync(true);
+            if(File.ReadAllText(Safe(plugin))!="prior ASI" || File.ReadAllText(Safe(syncHost))!="prior host")throw new Exception("Patch undo");
+            File.WriteAllBytes(Safe(plugin),asi);
+            File.WriteAllBytes(Safe(syncHost),host);
             Move(Safe(plugin),Safe(plugin+".off"));Undo();
             if(Exists(plugin+".off")||File.ReadAllText(Safe(old))!="old"||File.ReadAllText(Safe(@".bt-radio\active.json"))!="old")throw new Exception("Undo");
         }finally{Directory.Delete(root,true);}
@@ -173,6 +222,17 @@ static partial class Setup {
                 root=GetDirectoryName(picker.FileName);
             }
             Closed();
+            bool rollback=Directory.Exists(Safe(syncDir));
+            bool fresh=Exists(@".bt-radio\bluetooth-v2\sync-040");
+            if(rollback || (!fresh && (Exists(syncHost) || Directory.Exists(State) || Exists(plugin)))){
+                if(!Exists(plugin) || !Exists(syncHost))throw new IOException("Enable the installed Bluetooth-Radio.asi and check the receiver files before upgrading.");
+                if(NeedsVise())throw new IOException("Repair VISE before upgrading.");
+                string question=rollback?"Restore the previous Bluetooth Radio version?":"Update Bluetooth Radio to 0.4.0-alpha.1? Your settings will be kept.";
+                if(MessageBox.Show(question+"\n\n"+root,title,MessageBoxButtons.YesNo)!=DialogResult.Yes)return 0;
+                UpdateSync(rollback);
+                MessageBox.Show(rollback?"Previous version restored.":"Updated. Launch VODKA normally. Run Setup again to undo.",title);
+                return 0;
+            }
             if(Directory.Exists(State)){
                 if(MessageBox.Show("Restore the installation from before this update?",title,MessageBoxButtons.YesNo)!=DialogResult.Yes)return 0;
                 Undo();MessageBox.Show("Previous installation restored.",title);return 0;

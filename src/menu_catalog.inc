@@ -27,6 +27,7 @@
 {"show_song","Show song","Wheel & appearance","1","bool","",0,0,true,Tier::ini,"Allows song information in the main label via the wheel text template."},
 {"wheel_text","Wheel text template","Wheel & appearance","\"{station}\"","text","",0,0,false,Tier::ini,"Formats the main wheel label with station name, song or artist."},
 {"song_max_chars","Maximum title length","Wheel & appearance","40","int","",0,128,false,Tier::ini,"Limits wheel track text length. Zero removes the limit."},
+{"bt_auto_pause","Bluetooth auto-pause","Controls","1","bool","",0,0,false,Tier::regular,"Pause the phone when you exit the car or pause the game.","Return to Bluetooth radio to resume. Manual pauses stay paused. Requires phone playback controls."},
 {"controls_preset","Controls preset","Controls","custom","choice","custom|auto|xbox|dualsense|keyboard",0,0,true,Tier::regular,"Take every shortcut from a ready-made layout, or set your own.","Automatic: keyboard and controller together. The radio controls follow the device you used last.\nXbox / DualSense: right-thumb controls for the hold D-pad Left radio wheel.\nKeyboard: keyboard shortcuts only.\nCustom: your own shortcuts below."},
 {"key_toggle","Keyboard: toggle","Controls","","key","",0,0,false,Tier::advanced,"Turn Custom Radio on or off in a vehicle."},
 {"key_pause","Keyboard: pause","Controls","PAUSE","key","",0,0,false,Tier::regular,"Pause or resume playback while tuned to Custom Radio."},

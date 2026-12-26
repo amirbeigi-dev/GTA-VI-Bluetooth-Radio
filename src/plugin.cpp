@@ -170,6 +170,7 @@ struct Config {
     WORD pad_prev = 0;
     WORD pad_vol_up = 0, pad_vol_down = 0, pad_shuffle = 0, pad_repeat = 0;
     fm::mapping::Options mapping;
+    bool bt_auto_pause = true;
     int trigger_gap = 320;
     int  scrub_step = 5;                              // seconds per step
     int  key_scrub_fwd = 'O', key_scrub_back = 'U';
@@ -434,6 +435,7 @@ const char kDefaultIni[] =
     "; Custom radio wheel or speaker screen: R2 / RT = fast-forward, L2 / LT = rewind.\n"
     "; light press = one second; full press = scrub_step_seconds (1-20 seconds)\n"
     "scrub_step_seconds=5\n"
+    "bt_auto_pause=1\n"
     "map_button=r2\n"
     "trigger_double_tap_ms=320\n"
     "map_hold_ms=230\n"
@@ -869,6 +871,7 @@ Config parse_config(const std::string& text)
         if (eq == std::string::npos) return;
         const std::string k = upper(trim(line.substr(0, eq)));
         const std::string v = trim(line.substr(eq + 1));
+        if(k=="BT_AUTO_PAUSE"){c.bt_auto_pause=atoi(v.c_str())!=0;return;}
         if(k=="MAP_HOLD_MS"){c.mapping.hold=std::clamp(atoi(v.c_str()),120,2000);return;}
         if(k=="MAP_PRESSURE"){c.mapping.threshold=std::clamp(atoi(v.c_str()),5,95);return;}
         if(k.starts_with("BIND_")){
@@ -4110,6 +4113,31 @@ bool ad_break_tick(const vise::game::NativeInvoker& inv, double dt)
     }
 }
 
+// Keep transport commands on the companion thread. These session-local events
+// only describe the player's radio, never a passing car or a world speaker.
+struct PhoneTransport {
+    HANDLE enabled{}, audible{}, beat{};
+    void start() {
+        auto pid=std::to_wstring(GetCurrentProcessId());
+        enabled=CreateEventW(nullptr,TRUE,FALSE,(L"Local\\GTAVI.Bluetooth.Follow."+pid).c_str());
+        audible=CreateEventW(nullptr,TRUE,FALSE,(L"Local\\GTAVI.Bluetooth.Audible."+pid).c_str());
+        beat=CreateEventW(nullptr,FALSE,FALSE,(L"Local\\GTAVI.Bluetooth.Beat."+pid).c_str());
+    }
+    void tick(bool follow,bool listen) {
+        if(!enabled || !audible || !beat)return;
+        if(!follow)ResetEvent(enabled);
+        if(listen)SetEvent(audible);else ResetEvent(audible);
+        if(follow)SetEvent(enabled);
+        SetEvent(beat);
+    }
+    void close() {
+        if(enabled){ResetEvent(enabled);CloseHandle(enabled);}
+        if(audible)CloseHandle(audible);
+        if(beat)CloseHandle(beat);
+        enabled=audible=beat=nullptr;
+    }
+} phone_transport;
+
 void VISE_CALL on_tick(void*, double dt)
 {
     flush_log_to_host();
@@ -5480,6 +5508,8 @@ void VISE_CALL on_tick(void*, double dt)
     {
         const bool clock_ok = !g_user_paused && !g_game_paused && !(calls.connected && !calls.keep) &&
                               (focused || !g_cfg.pause_unfocused);   // a call pauses them too (unless pause_on_calls=0)
+        phone_transport.tick(g_cfg.bt_auto_pause, clock_ok && !native && in_vehicle && our_live() &&
+                             cur_engine().bluetooth_selected() && !(g_ad_hold && g_break_station==g_cur_x+1));
         static bool s_run[fm::kMaxExtraStations] = {};
         for (size_t i = 0; i < g_extras.size(); ++i) {
             const auto& e = g_xeng[i];
@@ -6193,6 +6223,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         if(g_cfg.wheel_mode && g_cfg.game_sound && data_root==mdir && !_wcsicmp(executable.c_str(),(bin+L"\\vodka.exe").c_str()) &&
            !_wcsicmp(mdir.c_str(),(bin+L"\\plugins").c_str())) {
             for(const auto& station:g_extras)if(station.src.url=="bluetooth:pcm") {
+                phone_transport.start();
                 const auto file=dir+L"\\BluetoothRadio.exe";
                 std::wstring command=L"\""+file+L"\" "+std::to_wstring(GetCurrentProcessId());
                 STARTUPINFOW startup{};startup.cb=sizeof(startup);
@@ -6226,6 +6257,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
         const auto stop=L"Local\\GTAVI.Bluetooth.Stop."+std::to_wstring(GetCurrentProcessId());
         if(HANDLE event=OpenEventW(EVENT_MODIFY_STATE,FALSE,stop.c_str())){SetEvent(event);CloseHandle(event);}
         g_host.unregister_tick(g_tick);
+        phone_transport.close();
     }
     fm::radio_volume_set(1.0f);
     g_game_vol_applied = -1;

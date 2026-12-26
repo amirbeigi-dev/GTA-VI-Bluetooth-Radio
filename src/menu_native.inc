@@ -27,6 +27,7 @@ struct Placement {
 constexpr Placement settings_order[]={
     {"controls_preset",controls_tab,preset_section,"Controls preset"},
 
+    {"bt_auto_pause",controls_tab,"Bluetooth","Bluetooth auto-pause"},
     {"map_button",controls_tab,"Controller Mapping","Button"},
     {"trigger_double_tap_ms",controls_tab,"Controller Mapping","Double tap window (ms)"},
     {"map_hold_ms",controls_tab,"Controller Mapping","Hold time (ms)"},
