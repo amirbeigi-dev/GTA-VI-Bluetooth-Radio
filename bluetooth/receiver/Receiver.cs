@@ -292,20 +292,27 @@ public sealed class Receiver {
         if (Matched==1) Detail=""; // Ignore unrelated endpoints that failed lookup.
         return Matched==1;
     }
-    static bool Quit() {
+    public Func<bool> StopRequested;
+    public Action<long,long,long> Progress;
+    bool Quit() {
+        if(StopRequested!=null) return StopRequested();
         return !Console.IsInputRedirected && Console.KeyAvailable && Console.ReadKey(true).Key==ConsoleKey.Q;
     }
     void Measure(Capture input,int ms,bool muted,Bridge bridge,Preview preview=null) {
         var timer=Stopwatch.StartNew(); var samples=new short[96000];
         bool forwarding=bridge!=null || preview!=null;
         var stats=forwarding ? Stream : (muted ? Isolated : Direct);
-        long nextCheck=0;
+        long nextCheck=0,nextReport=0;
         while(timer.ElapsedMilliseconds<ms) {
             if(Quit()) throw new OperationCanceledException();
             if(muted && timer.ElapsedMilliseconds>=nextCheck) {
                 nextCheck=timer.ElapsedMilliseconds+40;
                 bool state; output.Muted(out state); int sessionState; tracked.State(out sessionState);
                 if(!state || sessionState==2) throw new Exception("Session changed. Reconnect the phone.");
+            }
+            if(Progress!=null && timer.ElapsedMilliseconds>=nextReport) {
+                nextReport=timer.ElapsedMilliseconds+500;
+                Progress(stats.Frames,stats.MaxReadIntervalMs,stats.SilentFrames);
             }
             uint n; input.Next(out n);
             if(n==0) {
@@ -335,6 +342,7 @@ public sealed class Receiver {
     public string Run(string deviceId,bool live,bool compare) {
         var timer=Stopwatch.StartNew();
         while(!Find(deviceId)) {
+            if(StopRequested!=null && Quit()) throw new OperationCanceledException();
             if(timer.ElapsedMilliseconds>10000) return Matched>1?"AMBIGUOUS":"NO_ENDPOINT";
             Thread.Sleep(400);
         }
@@ -346,7 +354,7 @@ public sealed class Receiver {
         object service; Guid cid=typeof(Capture).GUID; audio.Service(ref cid,out service);
         Capture input=(Capture)service;
         bool original; output.Muted(out original);
-        if(original) return "ALREADY_MUTED";
+        if(original && StopRequested==null) return "ALREADY_MUTED";
         Preview monitor=null;
         if(compare) {
             Stage="OPEN_PREVIEW";
@@ -356,6 +364,14 @@ public sealed class Receiver {
         audio.Start();
         bool changed=false;
         try {
+            if(StopRequested!=null) {
+                if(!original) { output.Mute(true,IntPtr.Zero); changed=true; }
+                output.Muted(out VerifiedMute);
+                if(!VerifiedMute) return "MUTE_FAILED";
+                Stage="LIVE";
+                using(var bridge=new Bridge()) Measure(input,Int32.MaxValue,true,bridge);
+                return "ENDED";
+            }
             Stage="BASELINE";
             Console.WriteLine(compare ? "A | Direct Windows audio for 10 seconds" : "Keep playing on the phone. Checking the input for 3 seconds...");
             Measure(input,compare?10000:3000,false,null);

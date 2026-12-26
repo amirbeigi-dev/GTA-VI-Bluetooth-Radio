@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Compile and test automatic receiver
+        run: ./bluetooth/host/Build.ps1
       - name: Verify C# producer and native consumer in separate Windows processes
         shell: cmd
         run: call bluetooth\tests\windows\test.cmd
