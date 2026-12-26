@@ -1,0 +1,34 @@
+name: AVRCP virtual Bluetooth Classic test
+on:
+  push:
+    branches: [avrcp-prototype]
+    paths: [bluetooth/avrcp/**, .github/workflows/avrcp.yml, src/bt_commands.inc]
+permissions:
+  contents: read
+jobs:
+  controller:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: google/bumble
+          ref: 50203659326eff7da5c6d8dfcb538adf22fa1e63
+          persist-credentials: false
+          path: external/bumble
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ./external/bumble pywin32
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: '0.0.1'
+      - shell: cmd
+        working-directory: bluetooth/avrcp
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64
+          if errorlevel 1 exit /b 1
+          cl.exe /nologo /EHsc /std:c++20 emit.cpp
+      - run: python bluetooth/avrcp/virtual_test.py
