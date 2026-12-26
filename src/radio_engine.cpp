@@ -299,6 +299,7 @@ struct YtSource : Source {
 };
 
 #include "bt_source.inc"
+#include "bt_meta.inc"
 
 struct LiveSource : Source {
     PcmProcess proc;
@@ -950,6 +951,9 @@ static void phone_event(const wchar_t* name) {
         CloseHandle(ev);
     }
 }
+void RadioEngine::bluetooth_repeat() {
+    if(bluetooth_selected())phone_event(L"Local\\GTAVI.Bluetooth.Repeat.1");
+}
 void RadioEngine::bluetooth_pause(bool paused) {
     if (bluetooth_selected())
         phone_event(paused ? L"Local\\GTAVI.Bluetooth.Pause.1" : L"Local\\GTAVI.Bluetooth.Play.1");
@@ -1009,6 +1013,10 @@ void RadioEngine::set_files(std::vector<std::wstring> files)
 
 void RadioEngine::seek_by(int ms)
 {
+    if(bluetooth_selected()){
+        phone_event(ms>0?L"Local\\GTAVI.Bluetooth.Forward.1":L"Local\\GTAVI.Bluetooth.Back.1");
+        return;
+    }
     if (is_spotify(station_.load())) spotify_seek_by(ms);
     else seek_ms_ += ms;
 }
@@ -1060,6 +1068,7 @@ void RadioEngine::worker()
     unsigned long long pace_clock = 0;   // no stream of the game reads Custom: real-time pacing from here
     double pace_ms = 0.0;
     std::unique_ptr<Source> src;
+    PhoneMetadata phone;
     int src_gen = -1;
     int src_station = -1;
     unsigned cur_rate_ = 0;
@@ -1437,7 +1446,13 @@ void RadioEngine::worker()
             continue;
         }
 
-        if (!playing_ || age_ms > 300) {
+        const bool bt=bluetooth_selected();
+        if(bt && phone.poll(sampled)){
+            phone_caps_=phone.caps;
+            np_rate_=1000;np_len_=phone.duration;np_pos_=phone.position+300ULL;
+            publish_title(phone.title,phone.title,phone.artist,{},phone.art);
+        }
+        if (!playing_ || age_ms > (bt?kAppHitchMs:300)) {
             if (was_playing) { out.pause(); paused_since = std::chrono::steady_clock::now(); was_playing = false; }
             // Live streams can't really pause: drop the connection after 3 s and reconnect on resume.
             if (src && is_stream(src_station) &&
@@ -1634,8 +1649,7 @@ void RadioEngine::worker()
                 if (s.url == "bluetooth:pcm") {
                     if (game_feed_.load()) {
                         src = std::make_unique<BluetoothSource>();
-                        np_len_ = np_pos_ = 0;
-                        np_rate_ = 48000;
+                        phone.next = 0;
                     }
                 } else if (s.live_ffmpeg) {
                     if (yt_tools_ready()) {
@@ -1737,7 +1751,7 @@ void RadioEngine::worker()
             }
             log_("custom-radio: [%s] %s", narrow(s.name).c_str(), src->title.c_str());
             src->title_changed = false;
-            publish_title(src->title, src->song, src->artist, src->file);
+            if(!bt) publish_title(src->title, src->song, src->artist, src->file);
             // Through the game the PC's sound device isn't needed: a device that can't open doesn't stop Custom.
             if (!out.matches(2, src->rate) && !out.open(2, src->rate) && !game_feed_.load()) {
                 log_("custom-radio: could not open audio output (%u Hz, %u ch)", src->rate, src->channels);
@@ -1748,7 +1762,8 @@ void RadioEngine::worker()
         }
 
         // A YouTube song still starting: check again shortly, so switching station still works at once.
-        if (src->waiting()) {
+        auto phoneSource=dynamic_cast<BluetoothSource*>(src.get());
+        if (!phoneSource && src->waiting()) {
             Sleep(20);
             continue;
         }
@@ -1815,7 +1830,7 @@ void RadioEngine::worker()
                 if (!pace_clock) { pace_clock = now; pace_ms = 0.0; }
                 if (pace_ms > (double)(now - pace_clock) + 300.0) { Sleep(5); continue; }
             }
-            frames = src->rate / 20;   // 50 ms
+            frames = phoneSource ? 480 : src->rate / 20;
             feed_buf.resize(frames * 2);
             buf = feed_buf.data();
         } else {
@@ -1824,6 +1839,11 @@ void RadioEngine::worker()
         }
         size_t got = 0;
         const unsigned long long read_t0 = GetTickCount64();
+        if(phoneSource && through_game){
+            // Contention is not silence or end of stream. Retry without advancing the game feed.
+            if(!phoneSource->get(buf,frames)){Sleep(2);continue;}
+            got=frames;
+        }
         while (got < frames) {
             const size_t r = src->read(buf + got * src->channels, frames - got);
             if (r == 0) break;
@@ -1855,7 +1875,7 @@ void RadioEngine::worker()
         if (src->title_changed) {
             src->title_changed = false;
             log_("custom-radio: [%s] %s", narrow(stations_[src_station].name).c_str(), src->title.c_str());
-            publish_title(src->title, src->song, src->artist, src->file);
+            if(!bt) publish_title(src->title, src->song, src->artist, src->file);
         }
         if (got > 0) {
             if (through_game) {
@@ -1866,7 +1886,7 @@ void RadioEngine::worker()
                 out.submit(got, volume(), gain_.load(), spatial());
             }
             played += got;
-            np_pos_ = played;
+            if(!phoneSource) np_pos_ = played;
         }
         if (got < frames && station_gen_.load() == src_gen) {
             // A YouTube song that gave no sound at all: say so, and don't race through the playlist.

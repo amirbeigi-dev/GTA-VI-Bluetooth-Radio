@@ -2597,6 +2597,7 @@ void toggle_repeat(const char* how)
     const int n = g_cfg.repeat_count;
     bool on;
     fm::RadioEngine& e = cur_engine();   // the station you're on (chunk B)
+    if (e.bluetooth_selected()) { e.bluetooth_repeat(); return; }
     if (e.media_source(e.station_index())) {
         // Spotify, Apple Music, TIDAL: the controller takes the app back to the song's start before it ends.
         on = !fm::spotify_state().repeat;
@@ -2766,6 +2767,8 @@ std::string pad_name(WORD w) { return pad_name(w, xbox_names()); }
 std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = false, int sources = g_engine.visible_count())
 {
     const bool custom=in_car_custom || speaker;
+    const bool phone=custom && cur_engine().bluetooth_selected();
+    const auto caps=phone?cur_engine().bluetooth_caps():~0u;
     std::vector<fm::ControlHint> c;
     const int device=legend_device();
     auto bind=[&](std::string action,int key,std::string buttons){
@@ -2779,16 +2782,16 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
         return names;
     };
     if(custom){
-        bind("Play / pause",g_cfg.key_pause,pad_name(g_cfg.pad_pause));
+        bind(phone && (caps&3)!=3?"Local pause":"Play / pause",g_cfg.key_pause,pad_name(g_cfg.pad_pause));
         if(g_cfg.pad_wheel_pause && g_cfg.pad_wheel_pause!=g_cfg.pad_pause)
             bind(pause_shares_repeat()?std::string("Play / pause"):fm::hold_label("Play / pause",g_cfg.pause_hold_seconds),
                  0,pad_name(g_cfg.pad_wheel_pause));
-        if(g_cfg.pad_wheel_hold_repeat)
-            bind(fm::hold_label("Repeat song",g_cfg.repeat_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_repeat));
-        bind("Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
-        bind("Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
-        bind("Seek forward",g_cfg.key_scrub_fwd,xbox_names()?"RT":"R2");
-        bind("Seek back",g_cfg.key_scrub_back,xbox_names()?"LT":"L2");
+        if(g_cfg.pad_wheel_hold_repeat && (caps&16))
+            bind(fm::hold_label(phone?"Cycle repeat":"Repeat song",g_cfg.repeat_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_repeat));
+        if(caps&4)bind("Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
+        if(caps&8)bind("Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
+        if(caps&32)bind("Seek forward",g_cfg.key_scrub_fwd,xbox_names()?"RT":"R2");
+        if(caps&64)bind("Seek back",g_cfg.key_scrub_back,xbox_names()?"LT":"L2");
     }
     const bool wheel=g_cfg.wheel_volume;
     bind("Volume up",custom?g_cfg.key_vol_up:0,either(wheel?g_cfg.pad_wheel_vol_up:0,custom?g_cfg.pad_vol_up:0));
@@ -2801,8 +2804,8 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
         if(g_cfg.pad_wheel_hold_prev_source)
             bind(fm::hold_label("Previous source",g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_prev_source));
     }
-    if(custom)bind("Toggle shuffle",g_cfg.key_shuffle,pad_name(g_cfg.pad_shuffle));
-    if(custom && (g_cfg.key_repeat || g_cfg.pad_repeat))bind("Repeat song",g_cfg.key_repeat,pad_name(g_cfg.pad_repeat));
+    if(custom && !phone)bind("Toggle shuffle",g_cfg.key_shuffle,pad_name(g_cfg.pad_shuffle));
+    if(custom && (caps&16) && (g_cfg.key_repeat || g_cfg.pad_repeat))bind(phone?"Cycle repeat":"Repeat song",g_cfg.key_repeat,pad_name(g_cfg.pad_repeat));
     if(!g_cfg.radio_off_mode)bind("Toggle Custom Radio",g_cfg.key_toggle,pad_name(g_cfg.pad_toggle));
     return c;
 }
@@ -4649,9 +4652,10 @@ void VISE_CALL on_tick(void*, double dt)
     const bool speaker_input=menu_open && !in_vehicle;
     WheelHolds::Fired held_on_wheel;
     {
-        const bool wheel=wheel_open && our_live();
+        const bool phone_here=x_here() && cur_engine().bluetooth_selected();
+        const bool wheel=wheel_open && (our_live() || phone_here);
         const bool selected_for_skip=custom_selected_prev || speaker_input;
-        const auto sample=seek_sample(session,in_vehicle,menu_open,our_live(),hud,menu_seen,now);
+        const auto sample=seek_sample(session,in_vehicle,menu_open,our_live() || phone_here,hud,menu_seen,now);
         // On foot (headphones, speakers) the song queries come in bursts with gaps of up to
         // 400 ms while the wheel stays on screen, so a 2-4 s hold would be cancelled by the first
         // gap. Use the shown HUD there, as seeking does; in a car too, where a low frame rate
@@ -5030,7 +5034,8 @@ void VISE_CALL on_tick(void*, double dt)
         const bool wheel_visible = session.visible && in_vehicle;
         const bool speaker = session.visible && !in_vehicle;
         const fm::NowPlaying np = cur_engine().now_playing();
-        bool show = g_cfg.song_bar && our_live() && wheel_visible;
+        const bool phone_panel=(x_here() || our_live()) && cur_engine().bluetooth_selected();
+        bool show = g_cfg.song_bar && (our_live() || phone_panel) && wheel_visible;
         // A speaker's menu showing Custom's song: the bar goes under its lines (own position).
         if (speaker && g_cfg.song_bar) show = true;
         if (show != g_bar_show_last) {
@@ -5041,7 +5046,7 @@ void VISE_CALL on_tick(void*, double dt)
         if(session.visible)o.wheel_fade=session.fade;
         o.show = show;
         // The trigger prompts beside the seek bar are controller prompts: not for keyboard players.
-        o.seek_prompts = show && (speaker || our_live()) && legend_device() != 1;
+        o.seek_prompts = show && (speaker || our_live()) && (!phone_panel || (cur_engine().bluetooth_caps()&96)==96) && legend_device() != 1;
         o.pos_s = np.pos_s;
         o.len_s = np.len_s;
         o.x = speaker ? g_cfg.speaker_bar_x : g_cfg.bar_x;
@@ -5062,8 +5067,8 @@ void VISE_CALL on_tick(void*, double dt)
         o.game_h = g_game_h;
         o.wheel_open = g_cfg.show_controls && input && (wheel_visible || speaker);
         if (o.wheel_open) {
-            o.controls = controls_list(our_live(),speaker,cur_engine().visible_count());
-            o.controls_title = (our_live() || speaker) ? "CUSTOM RADIO CONTROLS" : "RADIO CONTROLS";
+            o.controls = controls_list(our_live() || phone_panel,speaker,cur_engine().visible_count());
+            o.controls_title = phone_panel ? (cur_engine().bluetooth_caps()?"BLUETOOTH CONTROLS":"BLUETOOTH AUDIO") : (our_live() || speaker) ? "CUSTOM RADIO CONTROLS" : "RADIO CONTROLS";
         }
         o.source_ms = std::max(g_source_ms, g_note_ms);
         o.wheel_source=o.source_ms && o.source_ms==menu_source_ms;
@@ -6077,6 +6082,20 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     fm::overlay_set_frame_hook(&pause_menu_frame);   // the settings page while no script ticks come (#70)
     if (api.register_tick(&on_tick, nullptr, &g_tick) == VISE_OK) {
         g_tick_registered = true;
+        if(g_game_sound && data_root==mdir && !_wcsicmp(executable.c_str(),(bin+L"\\vodka.exe").c_str()) &&
+           !_wcsicmp(mdir.c_str(),(bin+L"\\plugins").c_str())) {
+            for(const auto& station:g_extras)if(station.src.url=="bluetooth:pcm") {
+                const auto file=dir+L"\\BluetoothRadio.exe";
+                std::wstring command=L"\""+file+L"\" "+std::to_wstring(GetCurrentProcessId());
+                STARTUPINFOW startup{};startup.cb=sizeof(startup);
+                PROCESS_INFORMATION process{};
+                if(CreateProcessW(file.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&startup,&process)){
+                    CloseHandle(process.hThread);CloseHandle(process.hProcess);
+                    logf("Bluetooth Radio: receiver started");
+                }else logf("Bluetooth Radio: cannot start receiver (%lu)",GetLastError());
+                break;
+            }
+        }
         // custom_text=0 leaves the game's text lookup alone entirely, so translation mods keep it (#121).
         if (g_cfg.wheel_mode && g_cfg.custom_text) fm::text_hook_install(&logf,kTemplateLabel);
         fm::pause_row::install(&logf,g_menu.act,host);
@@ -6095,7 +6114,11 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     fm::overlay_set_frame_hook(nullptr);
     { std::lock_guard<std::recursive_mutex> wait(g_pause_menu_mu); }   // a frame that was serving the page is done
     fm::overlay_unbind_vise_hud();
-    if (g_tick_registered) g_host.unregister_tick(g_tick);
+    if (g_tick_registered) {
+        const auto stop=L"Local\\GTAVI.Bluetooth.Stop."+std::to_wstring(GetCurrentProcessId());
+        if(HANDLE event=OpenEventW(EVENT_MODIFY_STATE,FALSE,stop.c_str())){SetEvent(event);CloseHandle(event);}
+        g_host.unregister_tick(g_tick);
+    }
     fm::radio_volume_set(1.0f);
     g_game_vol_applied = -1;
     g_tick_registered = false;

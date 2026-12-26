@@ -147,6 +147,8 @@ public:
         return i >= 0 && i < count() && stations_[i].url == "bluetooth:pcm";
     }
     void bluetooth_pause(bool paused);
+    void bluetooth_repeat();
+    unsigned bluetooth_caps() const { return phone_caps_.load(); }
     int          station_index() const { return station_.load(); }
     bool         media_source(int i) const { return is_spotify(i); }   // Spotify, Apple Music or TIDAL
     size_t       station_count() const { return (size_t)count(); }
@@ -170,6 +172,7 @@ public:
 
 private:
     void worker();
+    std::atomic<unsigned> phone_caps_{0};
     void publish_title(const std::string& text, const std::string& song, const std::string& artist,
                        const std::wstring& file = {}, std::shared_ptr<const std::vector<uint8_t>> art = {});
 
