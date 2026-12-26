@@ -188,6 +188,14 @@ static partial class Setup {
         Directory.CreateDirectory(root);
         try{
             if(!NeedsVise())throw new Exception("Empty");
+            foreach(var f in loader) {
+                Directory.CreateDirectory(GetDirectoryName(Safe(f)));
+                File.WriteAllText(Safe(f),"VISE");
+            }
+            Apply(false);
+            if(!Exists(plugin) || !Exists(syncHost) || !Exists(@"plugins\gta6-custom-radio\radio.ini"))throw new Exception("Clean setup");
+            Undo();
+            if(Exists(plugin) || Exists(syncHost) || NeedsVise())throw new Exception("Clean rollback");
             foreach(var f in loader.Concat(new[]{old,@"plugins\gta6-custom-radio\radio.ini",@".bt-radio\active.json"})){
                 Directory.CreateDirectory(GetDirectoryName(Safe(f)));File.WriteAllText(Safe(f),"old");
             }

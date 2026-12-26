@@ -300,9 +300,6 @@ static int check_native_radio(bool stations_only=false){
     }
     REQUIRE(!field("pad_scrub_hold") && ix("pad_scrub_hold")==n.items().size());
     REQUIRE(expected==114 && hidden==32);
-    REQUIRE(row("bt_auto_pause").tab=="CONTROLS" && row("bt_auto_pause").current==1);
-    REQUIRE(change("bt_auto_pause",0) && data["bt_auto_pause"]=="0");
-    REQUIRE(command(8,"bt_auto_pause") && row("bt_auto_pause").current==1);
     REQUIRE(row("game_sound").tab=="PLAYBACK" && row("game_sound").kind==NativeRow::toggle);
     REQUIRE(row("game_sound").enabled && row("game_sound").current==1);
     REQUIRE(row("game_sound").help.find("Restart the game")!=std::string::npos);
@@ -434,6 +431,9 @@ static int check_native_radio(bool stations_only=false){
     REQUIRE(change("station_name") && change("paste") && change("save") && data["station_name"]=="paste");
     REQUIRE(change("station_name") && n.input("Studio FM") && change("save") && data["station_name"]=="Studio FM");
     n.tab(5);
+    REQUIRE(row("bt_auto_pause").tab=="CONTROLS" && row("bt_auto_pause").current==1);
+    REQUIRE(change("bt_auto_pause",0) && data["bt_auto_pause"]=="0");
+    REQUIRE(command(8,"bt_auto_pause") && row("bt_auto_pause").current==1);
     REQUIRE(ix("key_menu")==n.items().size() && ix("pad_menu")==n.items().size());
     for(auto id:{"pad_wheel_vol_up","pad_wheel_vol_down","pad_wheel_source","volume_step",
                  "pad_wheel_next_track","pad_wheel_prev_track","scrub_step_seconds"})
@@ -462,7 +462,7 @@ static int check_native_radio(bool stations_only=false){
             } else REQUIRE(item.flags & NativeRow::exact);
         }
     }
-    REQUIRE(controls==std::vector<std::string>({"PRESET","CONTROLLER MAPPING","CONTROLLER - RADIO WHEEL","KEYBOARD SHORTCUTS"}));
+    REQUIRE(controls==std::vector<std::string>({"PRESET","BLUETOOTH","CONTROLLER MAPPING","CONTROLLER - RADIO WHEEL","KEYBOARD SHORTCUTS"}));
     REQUIRE(advanced==std::vector<std::string>({"GROUPS","AUDIO","PLAYBACK","YOUTUBE","SPOTIFY","SPOTIFAST / SOLOIST","APPLE MUSIC","TIDAL","CONTROLLER - ANYTIME"}));
     if(n.items().size()!=size_t(expected+4))std::fprintf(stderr,"native rows: %zu\n",n.items().size());
     REQUIRE(n.items().size()==size_t(expected+4));
