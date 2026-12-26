@@ -1,3 +1,12 @@
+# 0.3.0-alpha.1 • Incoming Bluetooth and controller mapping
+
+Apply Bluetooth-Radio-Update-0.3.0-alpha.1.exe to an existing 0.2.x installation with VODKA closed. Select vodka.exe. Run again to undo before using any prior uninstaller. This patch has its own release number, separate from the base installer.
+
+- Enable one incoming A2DP sink. Never call OpenAsync, request reconnection or reset the sink for silence. Choose the PC from the paired phone. Devices that require the PC to initiate may remain disconnected.
+- Show connection state and device name on the Bluetooth wheel. Query a media service only on an already connected paired BLE device.
+- Add Controller Mapping to Controls. Choose a button, set Single tap, Double tap and Hold and tune timing and trigger threshold. Show separate double-tap icons and mark unavailable actions.
+- Smooth transitions to and from driver-signaled silence over up to two milliseconds. Listening tests on the target hardware are pending.
+
 # 0.2.0-alpha.1 • Automatic Bluetooth Radio
 
 Choose **Bluetooth-Radio-Setup-0.2.0-alpha.1.exe**. Close VODKA, the game and the old receiver. Select vodka.exe. Enable **Mods → VISE → Plugins → Bluetooth-Radio.asi** and launch normally. Run Setup again to restore the prior install.

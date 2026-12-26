@@ -2867,7 +2867,7 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
                 const std::string glyph=i==0?(xbox_names()?"RT":"R2"):i==1?(xbox_names()?"LT":"L2"):pad_name(WORD(m::masks[i]));
                 const unsigned needs[]={0,4,8,0,16,32,64,0,0};
                 const bool unavailable=(needs[action] && !(caps&needs[action])) ||
-                    (!cur_engine().track_buttons() && (action==m::next || action==m::previous));
+                    (cur_engine().station_count()>0 && !cur_engine().track_buttons() && (action==m::next || action==m::previous));
                 std::string label=std::string(m::gesture[j])+" "+m::labels[action];
                 if(unavailable)label+=" (N/A)";
                 if(j==1 || device!=1)c.push_back({label,"",glyph});

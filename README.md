@@ -1,33 +1,33 @@
 # GTA VI Bluetooth Radio
-**[Controller update 0.2.2](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.2.2-alpha.1)** · Open the vehicle wheel on Custom or Bluetooth. Double-tap R2/RT for next or L2/LT for previous. Hold 230 ms to seek. Set trigger_double_tap_ms=320 in radio.ini (200–500, 0 disables). Bluetooth requires phone transport support. Run the updater again to restore the ASI before using the base uninstaller.
 
-**Already on 0.2.0-alpha.1?** [Apply the connection update](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.2.1-alpha.1). Close VODKA and select vodka.exe. This also sets [vise] update_reminder=false, disabling the VISE update check. Run the updater again to undo before restoring the original package.
-
+**[0.3.0-alpha.1 update for 0.2.x](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.3.0-alpha.1)** · Close VODKA and run the unsigned update once. Select vodka.exe. The update replaces the ASI and companion and keeps existing settings. Re-run to undo before uninstalling the base version.
 
 [![Build and test](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml)
 [راهنمای فارسی](bluetooth/README.fa.md) · [Report a Bluetooth problem](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/issues/new?template=bluetooth.yml)
 
 Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/tree/v2.0.4). Stream a paired phone to an in-game car radio over Bluetooth. No phone app or Wi-Fi transport required.
 
-**0.2.0-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
+**0.3.0-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
 
 ## Install or upgrade
 
 1. Pair the phone with Windows. Close VODKA (including its tray icon), the game and any earlier receiver.
 2. In [Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) choose **Bluetooth-Radio-Setup-0.2.0-alpha.1.exe**. Pick **vodka.exe** once. Setup keeps existing VISE or fetches and checks the pinned 0.9.10 bundle if missing. It refuses ambiguous loader installations.
-3. Open **Mods → VISE → Plugins → Bluetooth-Radio.asi**. Enable it and play. Changes take effect next launch. Select the Bluetooth station in the car. If the phone asks where to play, choose this PC. No CMD or background service is needed.
+3. Apply the update linked above. Open **Mods → VISE → Plugins → Bluetooth-Radio.asi**. Enable it and play. Changes take effect next launch. Select the Bluetooth station in the car. If the phone asks where to play, choose this PC. No CMD or background service is needed.
 
 The fork replaces the earlier Custom Radio ASI. Its switch controls the whole fork. Keep only one copy. Reopen Setup to restore the previous installation. See [Quick start and troubleshooting](bluetooth/QUICKSTART.md) and [Changelog](bluetooth/CHANGELOG.md).
 
 ## Live status and playback
 
-Right-click the receiver icon by the clock. With several paired sources, pick your phone once. Use **Disconnect for another speaker** to suspend retries, then **Reconnect** when ready. A closed Windows connection triggers a fresh open automatically.
+Select this PC from the paired phone. When multiple sources are paired, select which one to listen for in the tray. This version enables an incoming Windows audio sink. It sends no A2DP Open or reconnect requests, including after silence or a disconnect. Windows or the phone can still decide to reconnect. On systems where the phone cannot initiate A2DP, the station will stay disconnected.
+
+The car wheel shows the connected phone or Not connected. In **Custom Radio Settings → Controls → Controller Mapping**, select a button, then assign Single tap, Double tap and Hold. On digital buttons all three Off keeps the existing shortcuts. Disabled explicitly overrides a shortcut. Use a different button from the game wheel opener. The wheel mapping does not suppress game controls. For R2 and L2 the default double tap changes tracks and holding seeks. Press twice within 320 ms and release. Adjust hold time, tap window and trigger pressure on the same page. N/A means the action is unavailable on that source.
 
 | Indicator | Meaning |
 | --- | --- |
 | Live | Capture is delivering frames without the driver silence flag |
 | Waiting for audio | Connected but no new non-silent packets |
-| Reconnecting | Retrying the Windows audio connection |
+| Select PC on phone | Listening for the phone to open audio |
 | Audio only | No usable paired Bluetooth LE media service detected |
 | AMS / MCS | Apple or generic Bluetooth media service connected |
 
@@ -35,7 +35,7 @@ Default keys are **Pause**, **End** and **Home**. The game shows supported actio
 
 ### How it works
 
-The VISE plugin starts a companion for the lifetime of the runner. It opens A2DP, identifies a unique phone session, temporarily mutes that direct route and captures 48 kHz stereo using WASAPI. The worker requests MMCSS audio scheduling and packet notifications with a polling fallback. The game reads 10 ms blocks from a one-second ring with 400 ms initial buffering. A busy lock delays the read instead of injecting silence. The native station has another queue. Buffer sizes are not end-to-end latency measurements. Diagnostics contain counters and status, no recorded audio. Bluetooth dropouts before capture can still be audible.
+The VISE plugin starts a companion for the lifetime of the runner. It listens for incoming A2DP, identifies a unique phone session, temporarily mutes that direct route and captures 48 kHz stereo using WASAPI. The worker requests MMCSS audio scheduling and packet notifications with a polling fallback. The game reads 10 ms blocks from a one-second ring with 400 ms initial buffering. A busy lock delays the read instead of injecting silence. The native station has another queue. Buffer sizes are not end-to-end latency measurements. Diagnostics contain counters and status, no recorded audio. Bluetooth dropouts before capture can still be audible.
 
 ### Verification
 

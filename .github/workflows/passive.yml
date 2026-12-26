@@ -2,7 +2,7 @@ name: Passive receiver and mapping
 on:
   push:
     branches: [main]
-    paths: [bluetooth/passive/**, .github/workflows/passive.yml]
+    paths: [bluetooth/passive/**, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
 permissions:
   contents: read
 jobs:
