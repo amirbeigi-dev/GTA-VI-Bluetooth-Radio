@@ -5,47 +5,33 @@
 
 Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/tree/v2.0.4). Stream a paired phone to an in-game car radio over Bluetooth. No phone app or Wi-Fi transport required.
 
-**0.1.0-alpha.2** adds a buffered listening test. Native audio targets GTA VI 1.0.2.1 with a compatible VISE host. iPhone and Android are targets, with hardware validation pending.
+**0.2.0-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
 
-[Bluetooth prereleases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) · [Quick start](bluetooth/QUICKSTART.md) · [Milestones](bluetooth/ROADMAP.md) · [Changelog](bluetooth/CHANGELOG.md) · [Development](bluetooth/CONTRIBUTING.md)
+## Install or upgrade
 
-Run **bluetooth/Test-Bluetooth.cmd** before installing anything in the game. Only use a Windows build of this fork for the in-game phase. The original project's downloads and installer do not include Bluetooth.
+1. Pair the phone with Windows. Close VODKA (including its tray icon), the game and any earlier receiver.
+2. In [Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) choose **Bluetooth-Radio-Setup-0.2.0-alpha.1.exe**. Pick **vodka.exe** once. Setup keeps existing VISE or fetches and checks the pinned 0.9.10 bundle if missing. It refuses ambiguous loader installations.
+3. Open **Mods → VISE → Plugins → Bluetooth-Radio.asi**. Enable it and play. Changes take effect next launch. Select the Bluetooth station in the car. If the phone asks where to play, choose this PC. No CMD or background service is needed.
 
-## VODKA setup and recovery
+The fork replaces the earlier Custom Radio ASI. Its switch controls the whole fork. Keep only one copy. Reopen Setup to restore the previous installation. See [Quick start and troubleshooting](bluetooth/QUICKSTART.md) and [Changelog](bluetooth/CHANGELOG.md).
 
-[Download the Windows manager](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/setup-v0.1.0-alpha.2) · [Backup and restore guide](bluetooth/setup/README.md)
+## Live status and playback
 
-After a successful probe, close the game and launcher. Extract the manager outside the runner folder. Open **Radio-Manager.cmd** and select **vodka.exe**. It checks for VISE, verifies any pre-existing Custom Radio backup before replacement and can toggle or restore the radio. Choose **1** separately for a copy of a known save directory. The Native mods switch does not control VISE.
+Right-click the receiver icon by the clock. With several paired sources, pick your phone once. Use **Disconnect for another speaker** to suspend retries, then **Reconnect** when ready. A closed Windows connection triggers a fresh open automatically.
 
-## Which download do I need?
+| Indicator | Meaning |
+| --- | --- |
+| Live | Capture is delivering frames without the driver silence flag |
+| Waiting for audio | Connected but no new non-silent packets |
+| Reconnecting | Retrying the Windows audio connection |
+| Audio only | No usable paired Bluetooth LE media service detected |
+| AMS / MCS | Apple or generic Bluetooth media service connected |
 
-Open **[Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases)** and expand Assets. The two source archives are for development.
-
-| Package | When to use it | Entry point |
-| --- | --- | --- |
-| `Bluetooth-Probe-*.zip` | First run, with the game closed | `Test-Bluetooth.cmd` |
-| `GTA-VI-Bluetooth-Radio-*.zip` | After the probe passes, with a working offline VISE setup | [Back up and install the plugin](bluetooth/QUICKSTART.md#after-a-windows-plugin-build-is-available), then run `Start-Radio.cmd` |
-| `SHA256SUMS.txt` | Check the ZIP you downloaded | Compare its hash with `Get-FileHash <zip-file>` in PowerShell |
-
-Use a paired phone and a compatible Windows Bluetooth adapter. There is no USB, Wi-Fi or cloud audio relay. The phone may mix notification sounds into the same stream. Leave the receiver running while driving. Stop with **Q**.
-
-After a successful probe, use **Compare-Audio.cmd** to investigate crackle outside the game. Compare direct playback with buffered playback on the same Windows endpoint. [Listening test and diagnostics](bluetooth/QUICKSTART.md#comparing-crackle-after-a-successful-probe).
-
-### Playback controls
-
-The phone remains the player. Optionally start `Phone-Controls.cmd` to test Bluetooth LE commands on a supported device. A phone can stream audio even when it exposes no usable remote service.
-
-| Action | Control helper | Default radio key |
-| --- | --- | --- |
-| Play or pause | P or S | Pause |
-| Next track | N | End |
-| Previous track | B | Home |
+Default keys are **Pause**, **End** and **Home**. The game shows supported actions. Local pause silences the station when remote pause is unavailable. Title, artist, duration, progress, repeat and skip depend on the phone and player. Paired BLE devices with a different name can be linked from the tray. A matching Windows session may provide a cover. Otherwise the station uses its own logo. No online artwork lookup.
 
 ### How it works
 
-Windows AudioPlaybackConnection opens the paired A2DP source. The helper verifies endpoint identity through Core Audio device topology, asks WASAPI for 48 kHz signed stereo, and temporarily silences only the matching playback session. Endpoint discovery relies on an observed Windows session identifier convention and can fail closed. The helper checks for actual PCM after muting before enabling the live bridge.
-
-A per-user local memory mapping contains one second of signed 16-bit stereo. The game worker starts 100 ms behind the newest frame, resynchronizes after 300 ms of lag and rejects stale writes. The native radio engine adds its own buffering. Those settings are not end-to-end latency measurements. The optional BLE remote handles explicit transport buttons separately. Streaming only runs while the helper is open. No audio is written to disk by this bridge.
+The VISE plugin starts a companion for the lifetime of the runner. It opens A2DP, identifies a unique phone session, temporarily mutes that direct route and captures 48 kHz stereo using WASAPI. The worker requests MMCSS audio scheduling and packet notifications with a polling fallback. The game reads 10 ms blocks from a one-second ring with 400 ms initial buffering. A busy lock delays the read instead of injecting silence. The native station has another queue. Buffer sizes are not end-to-end latency measurements. Diagnostics contain counters and status, no recorded audio. Bluetooth dropouts before capture can still be audible.
 
 ### Verification
 

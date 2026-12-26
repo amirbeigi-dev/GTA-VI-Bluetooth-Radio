@@ -1,3 +1,13 @@
+# 0.2.0-alpha.1 • Automatic Bluetooth Radio
+
+Choose **Bluetooth-Radio-Setup-0.2.0-alpha.1.exe**. Close VODKA, the game and the old receiver. Select vodka.exe. Enable **Mods → VISE → Plugins → Bluetooth-Radio.asi** and launch normally. Run Setup again to restore the prior install.
+
+- A game-scoped Windows receiver replaces the manual live launcher. Automatic reconnect, device selection, pause for speaker handoff, and diagnostics are available in the system tray.
+- Audio uses event-driven WASAPI with fallback, MMCSS scheduling, a 400 ms prefill and 10 ms game feed reads. Short lock conflicts retry without submitting a block of silence. Extra buffering can increase initial delay.
+- Phone media commands and track data use Apple AMS or generic MCS when exposed by a paired device. Windows may supply an exact-match local thumbnail. The Bluetooth logo is the fallback.
+- The existing Custom Radio plugin is replaced, with verified copies and a restore option. Existing VISE and prior manager receipts are preserved. An absent loader requires internet for a pinned VISE download.
+- The installer and helper are unsigned. Windows hardware testing is still required for actual dropout frequency, reconnection, artwork and control support. The separate Probe ZIP is optional.
+
 # 0.1.0-alpha.2 • Audio comparison
 
 Use **Bluetooth-Probe-0.1.0-alpha.2.zip** and run **Compare-Audio.cmd** with the game closed. Start at low volume. A is the direct Windows path for 10 seconds, followed by 4 seconds of muted playback. B uses a separate buffered output on the same endpoint for 15 seconds. Rate the result after B. The passages are consecutive. No audio is recorded to disk.

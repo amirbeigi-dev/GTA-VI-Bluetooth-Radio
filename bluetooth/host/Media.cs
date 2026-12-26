@@ -73,6 +73,23 @@ sealed class Media {
         if(title==text)return;
         title=text; art=null; image=0;
     }
+    readonly SemaphoreSlim attributes=new SemaphoreSlim(1,1);
+    readonly int[] notifications=new int[4];
+    async Task UpdateApple(GattCharacteristic attribute,byte[] b,CancellationToken token) {
+        Apple(b);
+        if(b.Length<3 || b[0]!=2 || b[1]>=4)return;
+        int version=Interlocked.Increment(ref notifications[b[1]]);
+        if((b[2]&1)==0 || attribute==null)return;
+        // The selected attribute is shared by all reads on this service.
+        await attributes.WaitAsync(token);
+        try {
+            await Write(attribute,b[0],b[1]);
+            var result=await attribute.ReadValueAsync(BluetoothCacheMode.Uncached);
+            if(result.Status==GattCommunicationStatus.Success && !token.IsCancellationRequested &&
+                notifications[b[1]]==version) Apple(new byte[]{b[0],b[1],0}.Concat(Bytes(result.Value)).ToArray());
+        } catch(Exception){Host.Log("Partial phone metadata");}
+        finally {attributes.Release();}
+    }
     void Apple(byte[] b) {
         if(b.Length<3)return;
         string value=Encoding.UTF8.GetString(b,3,b.Length-3).TrimEnd('\0');
@@ -109,7 +126,8 @@ sealed class Media {
             if(cmd!=null) await Listen(cmd,b=>{lock(this)mask=apple.Select((v,i)=>b.Contains(v)?1<<i:0).Sum();});
             var data=await Get(s,update);
             if(data!=null){
-                await Listen(data,Apple);
+                var full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
+                await Listen(data,b=>{var pending=UpdateApple(full,b,ct);});
                 await Write(data,2,0,1,2,3);
                 await Write(data,0,1);
             }

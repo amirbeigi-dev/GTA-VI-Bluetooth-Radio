@@ -1,5 +1,23 @@
 # GTA VI Bluetooth Radio • Windows x64 alpha
 
+## One-time setup
+
+Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.2.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
+
+Use **VODKA → Mods → VISE → Plugins → Bluetooth-Radio.asi**. Native mods is a separate list. Turn on VISE and the plugin for the next launch. Keep the data directory named **plugins/gta6-custom-radio**. Existing radio.ini is preserved and needs game_sound=1 and separate_stations=1. Do not install both ASIs. The portable ZIP is an alternative for clean manual installs with VISE already present.
+
+Play audio on the phone, choose the PC as its output and select Bluetooth on the vehicle wheel. Quit the game to close the receiver. If more than one source is paired, use the tray icon to select one. To temporarily give the phone to a different speaker use **Disconnect for another speaker**. **Reconnect** reopens the connection without restarting the game. If Windows still reports an open link but capture stops for 7.5 seconds during reported phone playback, the receiver also retries. A2DP alone does not identify a paused player.
+
+**Phone controls (paired BLE)** lets you explicitly select the same phone if its Bluetooth LE name differs. Only bind your own phone. A2DP alone carries audio. With AMS or MCS, transport commands and metadata depend on the player. A matching local Windows media session must expose a thumbnail with the same title and artist for cover display. No desktop app is controlled via global media keys.
+
+## Backups
+
+Run the same installer again and select the same runner to roll back. The installer keeps copies and a manifest under **.bt-radio/bluetooth-v2** beside vodka.exe. The older manager receipt stays in place. Roll back this update before using that manager to undo the original installation. Shared VISE files and locally edited new data may be retained. No game saves are touched. A power interruption may leave a stage folder with originals under **.bt-radio**. Keep it for recovery.
+
+## Investigate a dropout
+
+Use the tray menu **Open diagnostics** to view **radio.log** under %LOCALAPPDATA%/GTAVIBluetoothRadio. It logs the longest interval between capture packets since connection, including pauses, and cumulative silent frames. Compare with VODKA's plugin log at the same time. A large interval during steady playback can indicate capture starvation. If it stays small, check game-side refill counters. No single counter diagnoses a radio fault. For the optional tests below, use the separate Probe ZIP while the game is closed.
+
 ## First test (no game needed)
 
 1. Extract this folder to a writable location. Pair your phone in Windows Bluetooth settings. Keep the phone and PC volume moderate. Close other A2DP receiver utilities.
@@ -26,11 +44,3 @@ The probe reads only the selected phone's endpoint and temporarily mutes its mat
 Close the game and other receivers. Use low volume and continuous playback for at least 30 seconds. Start **Compare-Audio.cmd** and press Enter once the phone is audible. Listen to A (10 s direct), the quiet interval (4 s) and B (15 s buffered on the same output). The direct sound resumes briefly. Select 1 for noise only in A, 2 for B only, 3 for both, 4 for neither or 5 if unsure or missing audio. This updates Bluetooth-Diagnostic.json. Do not run both launchers together.
 
 Only the Windows preview uses the extra output buffer, targeting 160 ms where available. The preview does not run in the game. Incoming packet analysis and edge smoothing also run in Live mode. A flagged packet alone never causes a fade. Forward gaps compare device positions to the preceding packet end, excluding bad timestamps. These are driver reports and cannot prove an audible defect. OutputDrops counts frames, OutputStarves counts empty queue observations after playback starts. A missing preview is inconclusive.
-
-## After a Windows plugin build is available
-
-**Only a CI package with plugins/gta6-custom-radio.asi contains the game mod.** The standalone diagnostic ZIP does not install a mod. Use a separate offline test profile with a working VISE loader and game build 1.0.2.1. Back up existing Custom Radio files. Do not run two copies of the plugin or use the upstream installer to fetch this fork. With the game closed, merge the CI package's plugins directory beside your runner executable. Keep existing unrelated files. Check game_sound=1 and separate_stations=1 in radio.ini. Restart after changes.
-
-Run **Start-Radio.cmd**, repeat the signal check and keep it open. Select Bluetooth in the radio wheel. Switch to another station and turn the radio off to check that the phone isn't audible twice. Press Q in the receiver when done. A lost connection can require restarting the receiver. Restore your backed-up Custom Radio files to uninstall.
-
-**Phone-Controls.cmd** is optional. Select the same paired phone from the BLE list. P/S/N/B request play/pause/next/previous. Q closes the control helper. Supported players may also accept these requests through the radio controls in the modified plugin. A successful GATT write alone does not prove playback changed. Unsupported devices retain normal phone-side controls. Control traffic stays on Bluetooth. The radio cannot filter notifications that the phone mixes into its media stream.
