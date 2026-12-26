@@ -18,7 +18,9 @@ jobs:
           ref: 331c34c436040ece900668ce9da5e3d89cd6210f
           persist-credentials: false
           path: vise-sdk-src
-      - run: cmake -S . -B build/mod -A x64 -DVISE_ROOT="${{ github.workspace }}/vise-sdk-src" -DGTA6CR_DEV_BUILD=OFF
+      - run: cmake -S vise-sdk-src -B build/sdk
+      - run: cmake --install build/sdk --prefix "$env:GITHUB_WORKSPACE/sdk-install"
+      - run: cmake -S . -B build/mod -A x64 -DCMAKE_PREFIX_PATH="$env:GITHUB_WORKSPACE/sdk-install" -DVISE_ROOT="$env:GITHUB_WORKSPACE/vise-sdk-src" -DGTA6CR_DEV_BUILD=OFF
       - run: cmake --build build/mod --config Release --target gta6-custom-radio gta6cr_vise_abi --parallel 4
       - run: build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path "build/mod/modules/Release/gta6-custom-radio.asi").Path
       - name: Patch and restore Windows fixtures
