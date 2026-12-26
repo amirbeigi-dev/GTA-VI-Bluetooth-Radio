@@ -2,6 +2,7 @@
 """Exercise the mod's command vocabulary against a second virtual BR/EDR peer."""
 import asyncio
 import sys
+from pathlib import Path
 from bumble import avc, avrcp
 from bumble.core import PhysicalTransport
 from bumble.testing.test_utils import TwoDevices
@@ -32,6 +33,40 @@ class Player(avrcp.Delegate):
                 self.track += 1
             elif key == Key.BACKWARD:
                 self.track -= 1
+
+
+async def check_follow(remote, player):
+    fixture = await asyncio.create_subprocess_exec(
+        str(Path(__file__).with_name("FollowFixture.exe")),
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+    )
+    async def sample(ms, audible, expected):
+        state = await remote.status()
+        fixture.stdin.write(f"{ms} {int(audible)} {state.name} {player.track}\n".encode())
+        await fixture.stdin.drain()
+        cmd = (await asyncio.wait_for(fixture.stdout.readline(), 3)).decode().strip()
+        assert cmd == expected, (ms, cmd, expected)
+        if cmd != "-":
+            assert await remote.execute(cmd)
+    try:
+        await sample(0, True, "-")
+        await sample(50, False, "-")
+        await sample(350, False, "Pause")
+        assert await remote.status() == Status.PAUSED
+        await sample(500, False, "-")
+        await sample(900, True, "Play")
+        assert await remote.status() == Status.PLAYING
+        await sample(950, True, "-")
+        player.state = Status.PAUSED  # User manually pauses on the phone.
+        await sample(1000, False, "-")
+        await sample(1500, False, "-")
+        await sample(2000, True, "-")
+        assert await remote.status() == Status.PAUSED
+    finally:
+        fixture.stdin.close()
+        code = await fixture.wait()
+        assert code == 0, code
+    print("PASS actual Follow.cs, automatic Pause, confirmed resume, manual pause preserved")
 
 
 async def exercise():
@@ -71,6 +106,8 @@ async def exercise():
         assert player.events[before:] == [(expected, True), (expected, False)]
         assert player.track == track and await remote.status() == state
         print("PASS", command, expected.name, state.name, track)
+    if sys.platform == "win32":
+        await check_follow(remote, player)
     count = len(player.events)
     player.reject = True
     assert not await remote.execute("Next")
