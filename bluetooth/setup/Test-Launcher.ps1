@@ -37,3 +37,6 @@ try {
     if ($before -ne (Get-ExecutionPolicy -List | Out-String)) { throw 'Execution policy changed' }
     Write-Host 'PASS: downloaded manager, decline, verified launch, repeat, mismatch refusal, neighboring files and policy'
 } finally { Pop-Location }
+# The final child exit code is the expected refusal of a modified file.
+# All unexpected outcomes above terminate with a thrown error.
+exit 0
