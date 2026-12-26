@@ -26,7 +26,11 @@ sealed partial class Media {
         }catch(Exception){State("Cannot save selection");}
     }
     static volatile bool findIPhone;
-    static void Request(bool iphone=false){
+    enum Mode { Standard, Keys, Invite, Stop }
+    static volatile Mode requested;
+    static volatile bool offering;
+    static void Request(bool iphone=false,Mode mode=Mode.Standard){
+        requested=mode;
         findIPhone=iphone;
         detail="";
         State("Checking controls");
@@ -44,9 +48,15 @@ sealed partial class Media {
         var controls=new ToolStripMenuItem("Phone controls");
         var m=current;
         int caps;
-        lock(m)caps=m.mask;
+        lock(m)caps=m.Capabilities;
         controls.DropDownItems.Add(m.kind=="Audio only"?reason:m.kind+" | "+(m.playing?"Playing":m.paused?"Paused":"State unknown")).Enabled=false;
         if(detail!="")controls.DropDownItems.Add(detail).Enabled=false;
+        if(offering){
+            controls.DropDownItems.Add("Stop media remote",null,(s,e)=>Request(false,Mode.Stop));
+        }else{
+            controls.DropDownItems.Add("Start media remote",null,(s,e)=>Request(false,Mode.Keys));
+            controls.DropDownItems.Add("Invite iPhone (AMS only)",null,(s,e)=>Request(false,Mode.Invite));
+        }
         var iphone=controls.DropDownItems.Add("Find iPhone once",null,(s,e)=>Request(true));
         iphone.Enabled=m.kind=="Audio only" && reason!="Scanning iPhone" && reason!="Checking controls";
         controls.DropDownItems.Add("Connect controls once",null,(s,e)=>Request());
@@ -77,6 +87,7 @@ sealed partial class Media {
         get{
             var m=current;
             if(m.kind=="Audio only")return reason;
+            if(m.keyReady)return m.kind;
             lock(m)return m.kind+(m.mask==0?" | No commands":(m.mask&96)==0?" | No seek":"");
         }
     }
@@ -92,6 +103,20 @@ sealed partial class Media {
             try{
                 while(revision==bindingRevision) {
                     token.ThrowIfCancellationRequested();
+                    if(explicitRequest && requested!=Mode.Standard){
+                        var mode=requested;
+                        if(mode==Mode.Stop){State("Remote off");break;}
+                        offering=true;
+                        try{
+                            await Invite(phone,token,revision,mode==Mode.Keys);
+                        }catch(OperationCanceledException){throw;}
+                         catch(Exception e){
+                            State(e is NotSupportedException?"No BLE peripheral role":"Remote unavailable");
+                            detail=e.Message;
+                            Host.Log("Remote "+e.HResult.ToString("X8")+" "+detail);
+                        }finally{offering=false;}
+                        break;
+                    }
                     var all=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
                     paired=all.Where(p=>!String.IsNullOrWhiteSpace(p.Name)).ToArray();
                     string saved=Saved(phone);

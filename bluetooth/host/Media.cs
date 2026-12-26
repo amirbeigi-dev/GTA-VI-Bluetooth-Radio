@@ -22,7 +22,7 @@ sealed partial class Media {
     static Guid Id(int n)=>new Guid(n,0,0x1000,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb);
     static readonly string[] names={"Play","Pause","Next","Previous","Repeat","Forward","Back","Toggle"};
     static readonly byte[] apple={0,1,3,4,7,9,10}, standard={1,2,49,48};
-    static Media current=new Media();
+    static volatile Media current=new Media();
     static volatile DeviceInformation[] paired=new DeviceInformation[0];
     static string BindingFile=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GTAVIBluetoothRadio","media-device.txt");
     public static string Label=>current.kind;
@@ -30,6 +30,8 @@ sealed partial class Media {
     volatile string kind="Audio only";
     string title="",artist="";
     int duration,position,mask;
+    volatile bool keyReady;
+    int Capabilities=>mask|(keyReady?HandsetRemote.Capabilities:0);
     internal static int ParentPid;
     int song;
     bool playing,paused;
@@ -175,7 +177,7 @@ sealed partial class Media {
         Host.Log(kind+" "+(automatic?"auto ":"")+detail);
     }
     readonly bool[] direct={true,true};
-    async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision,bool appleOnly) {
+    async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision,bool appleOnly,HandsetRemote keys=null) {
         bool ios=s.Uuid==ams;
         var cmd=await Get(s,ios?remote:Id(0x2BA4));
         if(!Writable(cmd))throw new IOException("No writable control point");
@@ -226,24 +228,41 @@ sealed partial class Media {
         }
         ct.ThrowIfCancellationRequested();
         if(revision!=bindingRevision)return;
+        await Drive(cmd,ios,device,ct,revision,keys);
+    }
+    async Task Drive(GattCharacteristic cmd,bool ios,BluetoothLEDevice device,CancellationToken ct,int revision,HandsetRemote keys){
+        ct.ThrowIfCancellationRequested();
+        if(revision!=bindingRevision)return;
         using(var plus=new Semaphore(0,120,@"Local\GTAVI.Bluetooth.Forward.Seconds"))
         using(var minus=new Semaphore(0,120,@"Local\GTAVI.Bluetooth.Back.Seconds"))
         using(var signals=new GameSignals(ParentPid)){
             var events=Enumerable.Range(0,names.Length).Select(i=>new EventWaitHandle(false,EventResetMode.AutoReset,EventName(i))).ToArray();
             try {
-                kind=ios?"AMS":"MCS";
+                keyReady=keys!=null && keys.Ready;
+                kind=cmd==null?"Media keys":keyReady?"Keys + AMS":ios?"AMS":"MCS";
                 current=this;
                 Host.Log(kind+" active, mask "+mask);
                 var covers=Task.Run(()=>Covers(ct));
                 var follow=new Follow();
                 while(!ct.IsCancellationRequested && revision==bindingRevision && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
+                    if(keys!=null){
+                        keyReady=keys.Ready;
+                        if(!keyReady && cmd==null)break;
+                        kind=cmd==null?"Media keys":keyReady?"Keys + AMS":"AMS";
+                    }
                     int ix=Array.FindIndex(events,e=>e.WaitOne(0));
                     bool manual=ix>=0;
                     if(manual)follow.Cancel();
                     else lock(this)ix=signals.Poll(follow,playing,paused,mask,song);
                     if(ix>=0 && !ct.IsCancellationRequested && revision==bindingRevision){
                         int seconds=ix==5?Seconds(plus):ix==6?Seconds(minus):0;
-                        try{await Send(cmd,ios,ix,seconds,!manual);}
+                        try{
+                            if(RouteKey(keyReady,!manual,ix)){
+                                await keys.SendKey(ix,ct);
+                                detail=names[ix]+" key sent";
+                                Host.Log(detail);
+                            } else if(cmd!=null)await Send(cmd,ios,ix,seconds,!manual);
+                        }
                         catch(Exception ex){
                             follow.Cancel();
                             detail=names[ix]+" rejected";
@@ -305,7 +324,7 @@ sealed partial class Media {
                 try {
                     var m=current;
                     lock(m) {
-                        v.Write(0,0x32495442);v.Write(4,m.mask);v.Write(8,m.duration);v.Write(12,m.Position());
+                        v.Write(0,0x32495442);v.Write(4,m.Capabilities);v.Write(8,m.duration);v.Write(12,m.Position());
                         v.Write(16,m.image);v.Write(20,m.art==null?0:m.art.Length);v.Write(24,Clock());
                         var label=state();
                         Put(v,32,label+(label.StartsWith("Connected: ")?" | "+Summary:""));Put(v,288,m.title);Put(v,544,m.artist);
@@ -335,6 +354,7 @@ sealed partial class Media {
     }
     internal static void Test() {
         TestPhoneSelection();
+        HandsetRemote.Test().GetAwaiter().GetResult();
         Follow.Test();
         var remoteTest=new Media();
         remoteTest.Commands(new byte[]{2,3,4,9,10});

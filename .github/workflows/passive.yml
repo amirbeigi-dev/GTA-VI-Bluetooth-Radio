@@ -28,7 +28,7 @@ jobs:
         run: call bluetooth\tests\windows\test.cmd
       - name: Install, upgrade and restore Windows fixtures
         run: |
-          $exe='Bluetooth-Radio-Setup-0.5.1-alpha.1.exe'
+          $exe='Bluetooth-Radio-Setup-0.6.0-alpha.1.exe'
           New-Item build/kit -ItemType Directory | Out-Null
           Copy-Item package/plugins build/kit -Recurse
           Copy-Item build/mod/modules/Release/gta6-custom-radio.asi build/kit/plugins/Bluetooth-Radio.asi
@@ -72,7 +72,7 @@ jobs:
   publish:
     needs: [test, gestures, settings]
     if: >-
-      startsWith(github.event.head_commit.message, 'release(iphone): 0.5.1-alpha.1')
+      startsWith(github.event.head_commit.message, 'release(keys): 0.6.0-alpha.1')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,12 +84,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create bt-v0.5.1-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.5.1-alpha.1 | iPhone control discovery' --notes 'Windows x64. One unsigned Setup EXE for new installations and upgrades from 0.2.x through 0.5.0. Close the game and VODKA including its tray icon, launch Setup and select vodka.exe. Keep the previous plugin enabled for upgrades. Missing VISE requires internet. Run Setup again to roll back.
+          gh release create bt-v0.6.0-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.6.0-alpha.1 | Bluetooth media remote' --notes 'Windows x64. One unsigned Setup EXE for new installations and upgrades from 0.2.x through 0.5.1. Close the game and VODKA including its tray icon, launch Setup and select vodka.exe. Keep the previous plugin enabled for upgrades. Missing VISE requires internet. Run Setup again to roll back.
 
           In VODKA enable Mods → VISE → Plugins → Bluetooth-Radio.asi. Select the PC on the paired phone and tune to Bluetooth in the car.
 
-          For BLE Unreachable, unlock the paired iPhone and open Settings → Bluetooth. While streaming, click Phone controls → Find iPhone once in the Windows tray. Allow up to 10 seconds for scanning, then check for AMS and test Pause and Next on the phone. A live audio stream alone cannot confirm that iOS exposes a reachable media service. This is an experimental fix, with hardware testing pending.
+          For BLE Unreachable, stream from the phone first. Right-click Bluetooth Radio in the Windows tray and choose Phone controls → Start media remote. This makes the laptop discoverable while the remote runs. Open Bluetooth settings on the phone and select the PC if needed. Verify any pairing request on both devices. Test Toggle and Next in the tray. Use Stop media remote to turn it off.
 
-          Right-click Bluetooth Radio in the Windows tray → Phone controls. Select the paired BLE phone if needed. Connect controls once explicitly requests one media link, without restarting audio. Test Pause and Next in that menu. No BLE media service means audio only. Apple skip intervals depend on the player. MCS uses the configured seconds where supported.
-
-          Custom Radio Settings → Controls → Bluetooth auto-pause is on by default. Exit the vehicle, switch away or pause the game to pause a supported phone. Only confirmed automatic pauses can resume on return. AMS or MCS playback state and control are required. Audio-only connections cannot pause remotely. No automatic reconnect. Hardware validation pending.'
+          Requires BLE peripheral support. Media keys provides manual commands only. Keys + AMS also supports playback feedback when reported by the phone. Seek behavior depends on the app. Invite iPhone (AMS only) is a separate fallback. No extra drivers, phone software or automatic reconnect. Hardware validation pending.'

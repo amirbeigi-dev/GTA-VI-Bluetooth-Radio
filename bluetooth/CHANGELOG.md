@@ -1,3 +1,9 @@
+# 0.6.0-alpha.1 • Bluetooth media remote
+
+- Opt in to encrypted BLE Consumer Control keys or a separate Apple media invitation on Windows adapters with peripheral support.
+- Send each manual button to one paired subscriber. Use the phone state for automatic pause and resume. Do not infer playback from a button press.
+- Preserve existing client modes, A2DP, controller mapping and rollback. Hardware validation pending.
+
 # 0.5.1-alpha.1 • iPhone control discovery
 
 - Start device access from the Windows tray thread to support consent prompts.
