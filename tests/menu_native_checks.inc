@@ -287,6 +287,7 @@ static int check_native_radio(bool stations_only=false){
     for(const auto& f:fields()){
         auto i=ix(f.key);
         if(f.tier==Tier::ini){++hidden;REQUIRE(i==n.items().size());continue;}
+        if(f.key.starts_with("bind_") && !f.key.starts_with("bind_r2_")){REQUIRE(i==n.items().size());continue;}
         ++expected;
         REQUIRE(i<n.items().size());
         REQUIRE(row(f.key).help.find("Default:")!=std::string::npos);
@@ -298,7 +299,7 @@ static int check_native_radio(bool stations_only=false){
         REQUIRE(help.find("Saves automatically.")==std::string::npos);
     }
     REQUIRE(!field("pad_scrub_hold") && ix("pad_scrub_hold")==n.items().size());
-    REQUIRE(expected==106 && hidden==32);
+    REQUIRE(expected==113 && hidden==32);
     REQUIRE(row("game_sound").tab=="PLAYBACK" && row("game_sound").kind==NativeRow::toggle);
     REQUIRE(row("game_sound").enabled && row("game_sound").current==1);
     REQUIRE(row("game_sound").help.find("Restart the game")!=std::string::npos);
@@ -458,10 +459,13 @@ static int check_native_radio(bool stations_only=false){
             } else REQUIRE(item.flags & NativeRow::exact);
         }
     }
-    REQUIRE(controls==std::vector<std::string>({"PRESET","CONTROLLER - RADIO WHEEL","KEYBOARD SHORTCUTS"}));
+    REQUIRE(controls==std::vector<std::string>({"PRESET","CONTROLLER MAPPING","CONTROLLER - RADIO WHEEL","KEYBOARD SHORTCUTS"}));
     REQUIRE(advanced==std::vector<std::string>({"GROUPS","AUDIO","PLAYBACK","YOUTUBE","SPOTIFY","SPOTIFAST / SOLOIST","APPLE MUSIC","TIDAL","CONTROLLER - ANYTIME"}));
     if(n.items().size()!=size_t(expected+4))std::fprintf(stderr,"native rows: %zu\n",n.items().size());
     REQUIRE(n.items().size()==size_t(expected+4));
+    REQUIRE(row("bind_r2_1").enabled && row("bind_r2_1").current==1);
+    REQUIRE(change("map_button") && ix("bind_r2_1")==n.items().size() && row("bind_l2_1").current==2);
+    REQUIRE(command(8,"map_button") && row("bind_r2_2").current==5);
     REQUIRE(change("key_vol_down") && change("record") && n.input("[",false,true) && change("save"));
     REQUIRE(change("key_vol_up") && change("record") && n.input("]",false,true) && change("save"));
     REQUIRE(command(8,"key_vol_up") && data["key_vol_up"]=="=" && data["key_vol_down"]=="[");
@@ -1072,10 +1076,12 @@ static int check_native_radio(bool stations_only=false){
         std::cout<<"PASS wheel HUD: idle car, opener, speaker, native two-stage reveal, concurrent exit, legends, PS/Xbox triggers and meters.\n";
         g_cfg.button_names=1;
         REQUIRE(hint(true,"Seek forward")=="R2" && hint(true,"Seek back")=="L2");
-        REQUIRE(hint(false,"Seek forward")=="R2" && hint(false,"Seek back")=="L2");
+        REQUIRE(hint(false,"Hold Seek forward")=="R2" && hint(false,"Hold Seek back")=="L2");
+        REQUIRE(hint(false,"Double tap Next")=="R2" && hint(false,"Double tap Previous")=="L2");
         g_cfg.button_names=2;
         REQUIRE(hint(true,"Seek forward")=="RT" && hint(true,"Seek back")=="LT");
-        REQUIRE(hint(false,"Seek forward")=="RT" && hint(false,"Seek back")=="LT");
+        REQUIRE(hint(false,"Hold Seek forward")=="RT" && hint(false,"Hold Seek back")=="LT");
+        REQUIRE(hint(false,"Double tap Next")=="RT" && hint(false,"Double tap Previous")=="LT");
         const auto defaults=parse_config(kDefaultIni);
         REQUIRE(defaults.key_scrub_back=='U' && defaults.key_scrub_fwd=='O');
         REQUIRE(Config{}.key_scrub_back=='U' && Config{}.key_scrub_fwd=='O');

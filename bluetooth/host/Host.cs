@@ -19,7 +19,10 @@ static class Host {
     static readonly string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GTAVIBluetoothRadio");
     static string Pref=>Path.Combine(home,"phone.txt");
     static volatile string status="Starting", detail="", choice="";
-    static volatile bool suspended;
+    static string DeviceStatus(){
+        var p=activePhone;
+        return p==null?"Not connected":"Connected: "+p.Name;
+    }
     static volatile DeviceInformation activePhone;
     static async Task RefreshPhones() {
         while(!stop) {
@@ -45,30 +48,8 @@ static class Host {
         string saved=choice;
         return saved.Length==0 ? (list.Length==1?list[0]:null) : list.FirstOrDefault(p=>p.Id==saved);
     }
-    // A missing endpoint or a silent song does not mean the A2DP transport closed.
-    internal sealed class Link {
-        long closedAt=-1;
-        public bool Lost(long now,bool closed) {
-            if(!closed){closedAt=-1;return false;}
-            if(closedAt<0)closedAt=now;
-            return now>=20000 && now-closedAt>=6000;
-        }
-    }
     static async Task CapturePhone(DeviceInformation phone,AudioPlaybackConnection connection,int rev) {
-        var link=new Link();
-        var clock=Stopwatch.StartNew();
-        bool lost=false;
-        long checkAt=0;
-        Func<bool> done=()=>{
-            if(stop || suspended || revision!=rev || lost)return true;
-            long now=clock.ElapsedMilliseconds;
-            if(now>=checkAt){
-                checkAt=now+400;
-                lost=link.Lost(now,connection.State==AudioPlaybackConnectionState.Closed);
-                if(lost)Log("A2DP confirmed closed");
-            }
-            return lost;
-        };
+        Func<bool> done=()=>stop || revision!=rev || connection.State!=AudioPlaybackConnectionState.Opened;
         int wait=1000;
         while(!done()){
             var rx=new Receiver{StopRequested=done};
@@ -93,73 +74,58 @@ static class Host {
                     finally {if(h!=IntPtr.Zero) AvRevertMmThreadCharacteristics(h);}
                 },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
                 Log("Capture only: "+reason);
-            } catch(OperationCanceledException) when(stop || revision!=rev || lost || suspended){return;}
+            } catch(OperationCanceledException) when(done()){return;}
               catch(Exception ex){Log("Capture only: "+rx.Stage+" "+ex.HResult.ToString("X8"));}
             status="Connected - waiting for audio";
             for(int t=0;t<wait && !done();t+=250)await Task.Delay(250);
             wait=Math.Min(8000,wait*2);
         }
     }
-    static async Task TimeoutAfter(this Task task,int ms) {
-        if(await Task.WhenAny(task,Task.Delay(ms))!=task)throw new TimeoutException();
-        await task;
-    }
-    static async Task<T> TimeoutAfter<T>(this Task<T> task,int ms) {
-        await ((Task)task).TimeoutAfter(ms);
-        return await task;
-    }
-    static async Task Connect() {
-        int delay=5000,attempts=0,lastRevision=revision;
-        while(!stop) {
-            if(suspended){status="Disconnected";await Task.Delay(300);continue;}
+    // Register one sink per explicit selection. Never request an outbound
+    // connection. Keep this instance alive across phone-initiated disconnects.
+    static async Task Listen() {
+        while(!stop){
             int rev=revision;
-            if(lastRevision!=rev){lastRevision=rev;attempts=0;delay=5000;}
+            var phone=Select(phones);
+            if(phone==null){
+                status=phones.Length==0?"Waiting for paired phone":"Select phone in tray";
+                await Task.Delay(500);
+                continue;
+            }
             try {
-                phones=(await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector())).ToArray();
-                var phone=Select(phones);
-                if(phone==null) status=phones.Length==0?"Pair a phone":"Choose phone in tray";
-                else {
-                    status="Connecting";
-                    using(var connection=AudioPlaybackConnection.TryCreateFromId(phone.Id)) {
-                        if(connection==null) throw new IOException("No endpoint");
-                        await connection.StartAsync().AsTask().TimeoutAfter(15000);
-                        if(stop || revision!=rev)continue;
-                        if(attempts<2){
-                            attempts++;
-                            var result=await connection.OpenAsync().AsTask().TimeoutAfter(45000);
-                            if(result.Status!=AudioPlaybackConnectionOpenResultStatus.Success){
-                                Log("Open "+result.Status);
-                                throw new IOException(result.Status.ToString());
-                            }
-                        }else{
-                            // Leave the sink available to a phone-initiated connection.
-                            status="Select PC on phone";
-                            while(!stop && revision==rev && connection.State!=AudioPlaybackConnectionState.Opened)
-                                await Task.Delay(500);
+                using(var sink=AudioPlaybackConnection.TryCreateFromId(phone.Id)){
+                    if(sink==null)throw new IOException("No sink");
+                    status="Enabling audio input";
+                    await sink.StartAsync();
+                    Log("Listening for incoming audio");
+                    while(!stop && rev==revision){
+                        status="Select PC on phone";
+                        if(sink.State!=AudioPlaybackConnectionState.Opened){
+                            await Task.Delay(250);
+                            continue;
                         }
-                        if(stop || revision!=rev) continue;
-                        status="Connected - play on phone";
                         activePhone=phone;
-                        Log("A2DP opened");
-                        using(var session=CancellationTokenSource.CreateLinkedTokenSource(end.Token)) {
-                            var media=Task.Run(()=>Media.Run(phone,session.Token));
-                            try {
-                                var uptime=Stopwatch.StartNew();
-                                await CapturePhone(phone,connection,rev);
-                                if(uptime.ElapsedMilliseconds>=60000){attempts=0;delay=5000;}
-                            } finally {
+                        Log("Incoming A2DP opened");
+                        using(var session=CancellationTokenSource.CreateLinkedTokenSource(end.Token)){
+                            var token=session.Token;
+                            var media=Task.Run(()=>Media.Run(phone,token));
+                            try {await CapturePhone(phone,sink,rev);}
+                            finally {
+                                activePhone=null;
                                 session.Cancel();
-                                await Task.WhenAny(media,Task.Delay(1000));
+                                await Task.WhenAny(media,Task.Delay(500));
+                                detail="";
+                                Log("Incoming A2DP ended");
                             }
                         }
                     }
                 }
-            } catch(Exception e) {Log("A2DP "+e.GetType().Name+" "+e.HResult.ToString("X8"));}
-            activePhone=null;
-            if(!stop && revision==rev) {
-                if(phones.Length>0 && Select(phones)!=null) status="Reconnecting";
-                for(int t=0;t<delay && !stop && revision==rev;t+=250) await Task.Delay(250);
-                delay=Math.Min(30000,delay*2);
+            } catch(Exception e){
+                activePhone=null;
+                status="Audio input unavailable";
+                Log("Listener "+e.GetType().Name+" "+e.HResult.ToString("X8"));
+                // Never loop back into StartAsync on failure.
+                while(!stop && rev==revision)await Task.Delay(500);
             }
         }
     }
@@ -169,10 +135,7 @@ static class Host {
             Directory.CreateDirectory(home);
             if(args.Length==2 && args[0]=="--test-reader")return Media.CheckReader(args[1]);
             if(args.Length==1 && args[0]=="--test"){Receiver.SelfTest();Media.Test();
-                var w=new Link();
-                if(w.Lost(0,true)||w.Lost(19000,true)||w.Lost(19500,false))return 3;
-                for(int t=20000;t<180000;t+=500)if(w.Lost(t,t%3000<2000))return 4;
-                if(w.Lost(180000,true)||w.Lost(185999,true)||!w.Lost(186000,true))return 5;
+                if(DeviceStatus()!="Not connected")return 3;
                 return 0;}
             int pid;
             if(args.Length!=1 || !int.TryParse(args[0],out pid))return 1;
@@ -191,22 +154,21 @@ static class Host {
                 menu.Opening+=(s,e)=>{
                     menu.Items.Clear();
                     menu.Items.Add(status+" | "+Media.Label).Enabled=false;
-                    menu.Items.Add(detail).Enabled=false;
+                    menu.Items.Add(DeviceStatus()).Enabled=false;
+                    if(detail!="")menu.Items.Add(detail).Enabled=false;
                     foreach(var d in phones) {
                         var item=new ToolStripMenuItem(d.Name){Checked=choice==d.Id};
-                        item.Click+=(a,b)=>{choice=d.Id;suspended=false;Interlocked.Increment(ref revision);try{File.WriteAllText(Pref,choice);}catch(Exception){Log("Cannot save selection");}};
+                        item.Click+=(a,b)=>{if(activePhone!=null && activePhone.Id==d.Id)return;choice=d.Id;Interlocked.Increment(ref revision);try{File.WriteAllText(Pref,choice);}catch(Exception){Log("Cannot save selection");}};
                         menu.Items.Add(item);
                     }
                     if(activePhone!=null)Media.AddDeviceMenu(menu,activePhone);
-                    if(!suspended)menu.Items.Add("Disconnect for another speaker",null,(a,b)=>{suspended=true;Interlocked.Increment(ref revision);});
-                    menu.Items.Add("Reconnect",null,(a,b)=>{suspended=false;Interlocked.Increment(ref revision);});
                     menu.Items.Add("Open diagnostics",null,(a,b)=>Process.Start("explorer.exe",home));
                     e.Cancel=false;
                 };
                 Log("Starting");
                 var discovery=Task.Run(RefreshPhones);
-                var loop=Task.Run(Connect);
-                var info=Task.Run(()=>Media.Publish(()=>status,end.Token));
+                var loop=Task.Run(Listen);
+                var info=Task.Run(()=>Media.Publish(DeviceStatus,end.Token));
                 timer.Interval=300;
                 timer.Tick+=(s,e)=>{
                     tray.Text="Bluetooth Radio | "+status+" | "+Media.Label;

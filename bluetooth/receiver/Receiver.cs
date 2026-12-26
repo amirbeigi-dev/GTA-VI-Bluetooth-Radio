@@ -78,6 +78,7 @@ public sealed class PacketStats {
     ulong expected;
     bool valid;
     int left, right;
+    bool silentBefore;
     public void Analyze(short[] pcm,int n,uint flags,ulong position,long ms,bool condition) {
         if (n==0) return;
         if (Packets>0) MaxReadIntervalMs=Math.Max(MaxReadIntervalMs,ms-lastMs);
@@ -98,7 +99,7 @@ public sealed class PacketStats {
             if (pcm[k]==short.MinValue || pcm[k]==short.MaxValue) FullScaleSamples++;
         // Never fade merely because the driver flagged a packet. Ease an
         // abrupt jump across a measured gap over at most one millisecond.
-        if (condition && gap && n>=48 && (flags&3)==1 &&
+        if (condition && gap && !silentBefore && n>=48 && (flags&3)==1 &&
             Math.Max(Math.Abs(pcm[0]-left),Math.Abs(pcm[1]-right))>=2048) {
             for(int i=0;i<48;i++) {
                 pcm[2*i]=(short)((left*(47-i)+pcm[2*i]*(i+1))/48);
@@ -106,6 +107,19 @@ public sealed class PacketStats {
             }
             SmoothedEdges++;
         }
+        // De-click both sides of a driver-reported silent block, including
+        // devices with unusable sample positions. Never alter clean blocks.
+        bool silent=(flags&2)!=0;
+        if(condition && Packets>1 && silent!=silentBefore) {
+            int length=Math.Min(96,n);
+            for(int j=0;j<length;j++){
+                int fade=length-1-j;
+                pcm[2*j]=(short)((left*fade+pcm[2*j]*(j+1))/length);
+                pcm[2*j+1]=(short)((right*fade+pcm[2*j+1]*(j+1))/length);
+            }
+            SmoothedEdges++;
+        }
+        silentBefore=silent;
         left=pcm[2*n-2]; right=pcm[2*n-1];
     }
     internal static void Test() {
@@ -123,6 +137,12 @@ public sealed class PacketStats {
             pcm[94]!=9600 || pcm[95]!=-9600) throw new Exception("Gap ramp");
         s.Analyze(pcm,480,5,0,7030,true);
         s.Analyze(pcm,480,1,704*480,7040,true);
+        Array.Clear(pcm,0,pcm.Length);
+        s.Analyze(pcm,480,2,705*480,7050,true);
+        if(pcm[0]!=9500 || pcm[1]!=-9500 || pcm[190]!=0) throw new Exception("Silence ramp");
+        for(int j=0;j<960;j++)pcm[j]=9600;
+        s.Analyze(pcm,480,0,706*480,7060,true);
+        if(pcm[0]!=100 || pcm[190]!=9600 || pcm[959]!=9600)throw new Exception("Resume ramp");
         if (s.PositionGaps!=1 || s.BadTimestamp!=1 || s.Backwards!=0) throw new Exception("Timestamp reset");
     }
 }

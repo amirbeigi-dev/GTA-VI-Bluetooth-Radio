@@ -1448,6 +1448,7 @@ void RadioEngine::worker()
 
         const bool bt=bluetooth_selected();
         if(bt && phone.poll(sampled)){
+            {std::lock_guard<std::mutex> lock(title_mx_);device_=phone.device;}
             phone_caps_=phone.caps;
             np_rate_=1000;np_len_=phone.duration;np_pos_=phone.position+300ULL;
             publish_title(phone.title,phone.title,phone.artist,{},phone.art);

@@ -208,8 +208,9 @@ sealed class Media {
                 }
                 if(match.Length==1) {
                     using(var device=await BluetoothLEDevice.FromIdAsync(match[0].Id)){
-                        if(device!=null)foreach(var guid in new[]{ams,Id(0x1849),Id(0x1848)}) {
+                        if(device!=null && device.ConnectionStatus==BluetoothConnectionStatus.Connected)foreach(var guid in new[]{ams,Id(0x1849),Id(0x1848)}) {
                             token.ThrowIfCancellationRequested();
+                            if(device.ConnectionStatus!=BluetoothConnectionStatus.Connected)break;
                             var result=await device.GetGattServicesForUuidAsync(guid);
                             if(result.Status!=GattCommunicationStatus.Success || result.Services.Count==0)continue;
                             using(var s=result.Services[0])await new Media().Service(s,device,token,revision);
@@ -219,7 +220,8 @@ sealed class Media {
                 }
             } catch(OperationCanceledException){return;}
               catch(Exception e){Host.Log("BLE "+e.GetType().Name+" "+e.HResult.ToString("X8"));}
-            for(int i=0;i<50 && revision==bindingRevision;i++)await Task.Delay(500,token);
+            // Do not probe or reopen BLE after a drop. An explicit binding change is required.
+            while(revision==bindingRevision)await Task.Delay(500,token);
         }
     }
     static void Put(MemoryMappedViewAccessor v,int offset,string s) {

@@ -149,6 +149,7 @@ public:
     }
     void bluetooth_pause(bool paused);
     void bluetooth_repeat();
+    std::string bluetooth_device() const {std::lock_guard<std::mutex> lock(title_mx_);return device_;}
     unsigned bluetooth_caps() const { return phone_caps_.load(); }
     int          station_index() const { return station_.load(); }
     bool         media_source(int i) const { return is_spotify(i); }   // Spotify, Apple Music or TIDAL
@@ -178,6 +179,7 @@ private:
                        const std::wstring& file = {}, std::shared_ptr<const std::vector<uint8_t>> art = {});
 
     mutable std::mutex title_mx_;
+    std::string device_="Not connected";
     NowPlaying np_;
     std::atomic<unsigned> title_seq_{0};
 

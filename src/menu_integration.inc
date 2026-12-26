@@ -168,6 +168,10 @@ static std::string save_options(const std::vector<fm::menu::SettingEdit>& edits)
 #define LIVE(name, member) if(f.key==name) g_cfg.member=c.member;
 #include "menu_live.inc"
 #undef LIVE
+        if(f.key.starts_with("bind_") || f.key.starts_with("map_") || f.key=="trigger_double_tap_ms"){
+            g_cfg.mapping=c.mapping;
+            g_cfg.trigger_gap=c.trigger_gap;
+        }
     }
     if(preload_follows)g_cfg.yt_preload_mb=c.yt_preload_mb;
     for(const auto& edit:edits) if(!edit.field->restart)apply_live_option(*edit.field);

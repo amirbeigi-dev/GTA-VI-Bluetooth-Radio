@@ -1,4 +1,4 @@
-#include "trigger_pair.hpp"
+#include "controller_mapping.hpp"
 // plugin.cpp  --  GTA6 Custom Radio, a VISE plugin (GTA VI 1.0.2.1, PC runners)
 //
 // Built on mastersword64/GTA6-FM (PS5 payload), ported to a VISE .asi plugin.
@@ -169,6 +169,7 @@ struct Config {
     WORD pad_next = 0;   // next music source (Local / YouTube links), any time; X on the open wheel does it too
     WORD pad_prev = 0;
     WORD pad_vol_up = 0, pad_vol_down = 0, pad_shuffle = 0, pad_repeat = 0;
+    fm::mapping::Options mapping;
     int trigger_gap = 320;
     int  scrub_step = 5;                              // seconds per step
     int  key_scrub_fwd = 'O', key_scrub_back = 'U';
@@ -433,6 +434,59 @@ const char kDefaultIni[] =
     "; Custom radio wheel or speaker screen: R2 / RT = fast-forward, L2 / LT = rewind.\n"
     "; light press = one second; full press = scrub_step_seconds (1-20 seconds)\n"
     "scrub_step_seconds=5\n"
+    "map_button=r2\n"
+    "trigger_double_tap_ms=320\n"
+    "map_hold_ms=230\n"
+    "map_pressure=25\n"
+    "bind_r2_0=off\n"
+    "bind_r2_1=next\n"
+    "bind_r2_2=forward\n"
+    "bind_l2_0=off\n"
+    "bind_l2_1=previous\n"
+    "bind_l2_2=rewind\n"
+    "bind_r1_0=off\n"
+    "bind_r1_1=off\n"
+    "bind_r1_2=off\n"
+    "bind_l1_0=off\n"
+    "bind_l1_1=off\n"
+    "bind_l1_2=off\n"
+    "bind_r3_0=off\n"
+    "bind_r3_1=off\n"
+    "bind_r3_2=off\n"
+    "bind_l3_0=off\n"
+    "bind_l3_1=off\n"
+    "bind_l3_2=off\n"
+    "bind_cross_0=off\n"
+    "bind_cross_1=off\n"
+    "bind_cross_2=off\n"
+    "bind_circle_0=off\n"
+    "bind_circle_1=off\n"
+    "bind_circle_2=off\n"
+    "bind_square_0=off\n"
+    "bind_square_1=off\n"
+    "bind_square_2=off\n"
+    "bind_triangle_0=off\n"
+    "bind_triangle_1=off\n"
+    "bind_triangle_2=off\n"
+    "bind_up_0=off\n"
+    "bind_up_1=off\n"
+    "bind_up_2=off\n"
+    "bind_down_0=off\n"
+    "bind_down_1=off\n"
+    "bind_down_2=off\n"
+    "bind_left_0=off\n"
+    "bind_left_1=off\n"
+    "bind_left_2=off\n"
+    "bind_right_0=off\n"
+    "bind_right_1=off\n"
+    "bind_right_2=off\n"
+    "bind_options_0=off\n"
+    "bind_options_1=off\n"
+    "bind_options_2=off\n"
+    "bind_create_0=off\n"
+    "bind_create_1=off\n"
+    "bind_create_2=off\n"
+
     "; On the Custom wheel or speaker screen, hold O to seek forward or U to rewind. Leave a binding empty to disable it.\n"
     "key_scrub_fwd=O\n"
     "key_scrub_back=U\n"
@@ -815,6 +869,16 @@ Config parse_config(const std::string& text)
         if (eq == std::string::npos) return;
         const std::string k = upper(trim(line.substr(0, eq)));
         const std::string v = trim(line.substr(eq + 1));
+        if(k=="MAP_HOLD_MS"){c.mapping.hold=std::clamp(atoi(v.c_str()),120,2000);return;}
+        if(k=="MAP_PRESSURE"){c.mapping.threshold=std::clamp(atoi(v.c_str()),5,95);return;}
+        if(k.starts_with("BIND_")){
+            namespace m=fm::mapping;
+            for(int i=0;i<16;i++)for(int j=0;j<3;j++){
+                if(k!="BIND_"+upper(m::keys[i])+"_"+std::to_string(j))continue;
+                for(int a=0;a<=int(m::disabled);a++)if(upper(v)==upper(m::names[a]))c.mapping.map[i][j]=m::Action(a);
+            }
+            return;
+        }
         if (parse_binding(c, k, v)) return;
         // (A chain of its own: the one below is as long as the compiler allows.)
         if (k == "PLACE_MUSIC") c.place_music = atoi(v.c_str()) != 0;
@@ -882,7 +946,7 @@ Config parse_config(const std::string& text)
         else if (k == "YOUTUBE_PRELOAD") c.yt_preload = upper(v) == "SONGS" ? 1 : upper(v) == "SIZE" ? 2 : 0;
         else if (k == "YOUTUBE_PRELOAD_SONGS") c.yt_preload_songs = std::clamp(atoi(v.c_str()), 1, 1000);
         else if (k == "YOUTUBE_PRELOAD_MB") c.yt_preload_mb = std::clamp(atoi(v.c_str()), 50, 1000000);
-        else if (k == "TRIGGER_DOUBLE_TAP_MS") c.trigger_gap = atoi(v.c_str())<=0 ? 0 : std::clamp(atoi(v.c_str()),200,500);
+        else if (k == "TRIGGER_DOUBLE_TAP_MS") c.trigger_gap = std::clamp(atoi(v.c_str()),0,600);
         else if (k == "SCRUB_STEP_SECONDS") c.scrub_step = std::clamp(atoi(v.c_str()), 1, fm::menu::max_seek_step_seconds);
         else if (k == "SONG_BAR") c.song_bar = atoi(v.c_str()) != 0;
         else if (k == "BAR_X") c.bar_x = (float)atof(v.c_str());
@@ -1735,9 +1799,10 @@ struct LastInput {
     }
 } g_last_input;
 
+WORD mapped_buttons=0;
 bool pad_combo(WORD combo)
 {
-    if (!combo) return false;
+    if (!combo || (combo & mapped_buttons)) return false;
     return (g_pad_now & combo) == combo && (g_pad_prev & combo) != combo;
 }
 
@@ -1852,7 +1917,7 @@ static bool pad_pause_pressed(uint64_t now) {
     if(c!=g_cfg.pad_wheel_hold_repeat)return pad_combo(c);
     static fm::WheelHold tap;
     const uint64_t ms=uint64_t(std::lround(std::clamp(g_cfg.repeat_hold_seconds,0.f,10.f)*1000));
-    return tap.poll(c,true,true,ms,true,g_pad_now,now)==fm::WheelHold::tap;
+    return tap.poll(c,true,true,ms,true,WORD(g_pad_now & ~mapped_buttons),now)==fm::WheelHold::tap;
 }
 // A wheel song button that is also a hold button skips on release instead (WheelHolds).
 static bool hold_shared(WORD chord) {
@@ -2771,6 +2836,9 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
 {
     const bool custom=in_car_custom || speaker;
     const bool phone=custom && cur_engine().bluetooth_selected();
+    const bool mapped=in_car_custom && !speaker;
+    const WORD owned=mapped?WORD(g_cfg.mapping.mask()):0;
+    auto icon=[&](WORD w){return (w&owned)?std::string():pad_name(w);};
     const auto caps=phone?cur_engine().bluetooth_caps():~0u;
     std::vector<fm::ControlHint> c;
     const int device=legend_device();
@@ -2779,38 +2847,51 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
         if(device==2)key=0;
         if(key>0 || !buttons.empty())c.push_back({std::move(action),key>0?key_label(key):"",std::move(buttons)});
     };
-    auto either=[](WORD a,WORD b){
-        auto names=pad_name(a);
-        if(b && b!=a)names+=(names.empty()?"":" / ")+pad_name(b);
+    auto either=[&](WORD a,WORD b){
+        auto names=icon(a);
+        if(b && b!=a)names+=(names.empty()?"":" / ")+icon(b);
         return names;
     };
     if(custom){
-        bind(phone && (caps&3)!=3?"Local pause":"Play / pause",g_cfg.key_pause,pad_name(g_cfg.pad_pause));
+        bind(phone && (caps&3)!=3?"Local pause":"Play / pause",g_cfg.key_pause,icon(g_cfg.pad_pause));
         if(g_cfg.pad_wheel_pause && g_cfg.pad_wheel_pause!=g_cfg.pad_pause)
             bind(pause_shares_repeat()?std::string("Play / pause"):fm::hold_label("Play / pause",g_cfg.pause_hold_seconds),
-                 0,pad_name(g_cfg.pad_wheel_pause));
+                 0,icon(g_cfg.pad_wheel_pause));
         if(g_cfg.pad_wheel_hold_repeat && (caps&16))
-            bind(fm::hold_label(phone?"Cycle repeat":"Repeat song",g_cfg.repeat_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_repeat));
-        const bool trigger_hint=in_car_custom && !speaker && g_cfg.trigger_gap && cur_engine().track_buttons() && device!=1;
-        if(caps&4)bind(trigger_hint?(xbox_names()?"Next song (2x RT)":"Next song (2x R2)"):"Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
-        if(caps&8)bind(trigger_hint?(xbox_names()?"Previous (2x LT)":"Previous (2x L2)"):"Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
-        if(caps&32)bind("Seek forward",g_cfg.key_scrub_fwd,xbox_names()?"RT":"R2");
-        if(caps&64)bind("Seek back",g_cfg.key_scrub_back,xbox_names()?"LT":"L2");
+            bind(fm::hold_label(phone?"Cycle repeat":"Repeat song",g_cfg.repeat_hold_seconds),0,icon(g_cfg.pad_wheel_hold_repeat));
+        if(mapped){
+            namespace m=fm::mapping;
+            for(int j:{1,0,2})for(int i=0;i<16;i++){
+                const auto action=g_cfg.mapping.map[i][j];
+                if(!action || action==m::disabled || (j==1 && !g_cfg.trigger_gap))continue;
+                const std::string glyph=i==0?(xbox_names()?"RT":"R2"):i==1?(xbox_names()?"LT":"L2"):pad_name(WORD(m::masks[i]));
+                const unsigned needs[]={0,4,8,0,16,32,64,0,0};
+                const bool unavailable=(needs[action] && !(caps&needs[action])) ||
+                    (!cur_engine().track_buttons() && (action==m::next || action==m::previous));
+                std::string label=std::string(m::gesture[j])+" "+m::labels[action];
+                if(unavailable)label+=" (N/A)";
+                if(j==1 || device!=1)c.push_back({label,"",glyph});
+            }
+        }
+        if(caps&4)bind("Next song",g_cfg.key_next_track,either(g_cfg.pad_wheel_next_track,g_cfg.pad_next_track));
+        if(caps&8)bind("Previous song",g_cfg.key_prev_track,either(g_cfg.pad_wheel_prev_track,g_cfg.pad_prev_track));
+        if(caps&32)bind("Seek forward",g_cfg.key_scrub_fwd,mapped?"":(xbox_names()?"RT":"R2"));
+        if(caps&64)bind("Seek back",g_cfg.key_scrub_back,mapped?"":(xbox_names()?"LT":"L2"));
     }
     const bool wheel=g_cfg.wheel_volume;
     bind("Volume up",custom?g_cfg.key_vol_up:0,either(wheel?g_cfg.pad_wheel_vol_up:0,custom?g_cfg.pad_vol_up:0));
     bind("Volume down",custom?g_cfg.key_vol_down:0,either(wheel?g_cfg.pad_wheel_vol_down:0,custom?g_cfg.pad_vol_down:0));
     if(custom && sources>1){
         bind("Next source",g_cfg.key_next,either(g_cfg.pad_wheel_source,g_cfg.pad_next));
-        bind("Previous source",g_cfg.key_prev,pad_name(g_cfg.pad_prev));
+        bind("Previous source",g_cfg.key_prev,icon(g_cfg.pad_prev));
         if(g_cfg.pad_wheel_hold_next_source)
-            bind(fm::hold_label("Next source",g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_next_source));
+            bind(fm::hold_label("Next source",g_cfg.source_hold_seconds),0,icon(g_cfg.pad_wheel_hold_next_source));
         if(g_cfg.pad_wheel_hold_prev_source)
-            bind(fm::hold_label("Previous source",g_cfg.source_hold_seconds),0,pad_name(g_cfg.pad_wheel_hold_prev_source));
+            bind(fm::hold_label("Previous source",g_cfg.source_hold_seconds),0,icon(g_cfg.pad_wheel_hold_prev_source));
     }
-    if(custom && !phone)bind("Toggle shuffle",g_cfg.key_shuffle,pad_name(g_cfg.pad_shuffle));
-    if(custom && (caps&16) && (g_cfg.key_repeat || g_cfg.pad_repeat))bind(phone?"Cycle repeat":"Repeat song",g_cfg.key_repeat,pad_name(g_cfg.pad_repeat));
-    if(!g_cfg.radio_off_mode)bind("Toggle Custom Radio",g_cfg.key_toggle,pad_name(g_cfg.pad_toggle));
+    if(custom && !phone)bind("Toggle shuffle",g_cfg.key_shuffle,icon(g_cfg.pad_shuffle));
+    if(custom && (caps&16) && (g_cfg.key_repeat || g_cfg.pad_repeat))bind(phone?"Cycle repeat":"Repeat song",g_cfg.key_repeat,icon(g_cfg.pad_repeat));
+    if(!g_cfg.radio_off_mode)bind("Toggle Custom Radio",g_cfg.key_toggle,icon(g_cfg.pad_toggle));
     return c;
 }
 bool g_engine_started = false;
@@ -4133,6 +4214,7 @@ void VISE_CALL on_tick(void*, double dt)
     // Still sample edges while paused so closing Settings cannot replay them.
     static PlaybackGate playback_gate;
     const bool input=playback_gate.sample(playback_input_allowed(focused,g_game_paused,native),g_pad_now);
+    if(!input || !g_cfg.wheel_mode || !(our_live() || x_here()))mapped_buttons=0;
     const bool k_toggle = (g_keys.pressed(g_cfg.key_toggle, focused) || pad_combo(g_cfg.pad_toggle)) && input;
     const bool k_next = (g_keys.pressed(g_cfg.key_next, focused) || pad_combo(g_cfg.pad_next)) && input;
     const bool k_prev = (g_keys.pressed(g_cfg.key_prev, focused) || pad_combo(g_cfg.pad_prev)) && input;
@@ -4665,18 +4747,28 @@ void VISE_CALL on_tick(void*, double dt)
         // gap. Use the shown HUD there, as seeking does; in a car too, where a low frame rate
         // spaces the queries out past the 120 ms check and taps were sometimes lost.
         const bool wheel_buttons=wheel_input_open(sample!=0,sample,now);
-        held_on_wheel=wheel_holds.poll(input && wheel_buttons,g_pad_now,now);
-        static fm::TriggerPair taps;
+        namespace m=fm::mapping;
+        static m::Input gestures;
         auto& player=cur_engine();
-        const bool gestures=g_cfg.trigger_gap && wheel && player.track_buttons();
-        const bool listening=gestures && allowed && wheel_buttons && focused && !g_user_paused && !session.fade.exiting;
-        int pair=taps.poll(listening?(g_cur_x+1)*65536+player.station_index():-1,now,g_lt,g_rt,g_cfg.trigger_gap);
-        if(player.bluetooth_selected() && pair && !(player.bluetooth_caps()&(pair>0?4:8)))pair=0;
+        const bool listening=wheel && allowed && wheel_buttons && focused && !session.fade.exiting;
+        mapped_buttons=listening?WORD(g_cfg.mapping.mask()):0;
+        held_on_wheel=wheel_holds.poll(input && wheel_buttons,WORD(g_pad_now & ~mapped_buttons),now);
+        auto action=gestures.poll(g_cfg.mapping,listening?(g_cur_x+1)*65536+player.station_index():-1,
+                                  now,g_pad_now & ~playback_gate.blocked,g_lt,g_rt,g_cfg.trigger_gap);
+        const unsigned capabilities=player.bluetooth_selected()?player.bluetooth_caps():~0u;
+        int pair=action==m::next && (capabilities&4)?1:action==m::previous && (capabilities&8)?-1:0;
+        if(!player.track_buttons())pair=0;
+        if(action==m::pause)held_on_wheel.pause=true;
+        if(action==m::repeat && (capabilities&16))held_on_wheel.repeat=true;
+        if(action==m::louder || action==m::quieter){
+            g_vol_ms=now;
+            g_vol_shown=volume_saves.adjust(true,(action==m::louder?1:-1)*g_cfg.volume_step,now);
+        }
         const int normal=track_step((k_ntrack && selected_for_skip) || held_on_wheel.next_song,
                                   (k_ptrack && selected_for_skip) || held_on_wheel.prev_song,
                                   wheel_buttons,now,now);
         const int step=normal?normal:pair;
-        if(normal)taps={};
+        if(normal)gestures={};
         if(held_on_wheel.pause) {
             g_user_paused=!g_user_paused;
             cur_engine().bluetooth_pause(g_user_paused);
@@ -4687,10 +4779,12 @@ void VISE_CALL on_tick(void*, double dt)
         // closed; on the open wheel the hold does it, once.
         else if(pad_repeat_on_hold && input && !wheel_buttons && pad_combo(g_cfg.pad_repeat))toggle_repeat("shortcut");
         const auto held_key=[&](int key){return focused && key && (GetAsyncKeyState(key)&0x8000);};
-        const int seek=wheel_seek.poll(allowed && sample && (g_active || x_here()) && !g_user_paused && !step,sample,now,
-                                       gestures?BYTE(listening && taps.holding && taps.down<0?g_lt:0):g_lt,
-                                       gestures?BYTE(listening && taps.holding && taps.down>0?g_rt:0):g_rt,
-                                       held_key(g_cfg.key_scrub_fwd),held_key(g_cfg.key_scrub_back),g_cfg.scrub_step);
+        int seek=wheel_seek.poll(allowed && sample && (g_active || x_here()) && !g_user_paused && !step,sample,now,
+                                  wheel?0:g_lt,wheel?0:g_rt,held_key(g_cfg.key_scrub_fwd),held_key(g_cfg.key_scrub_back),g_cfg.scrub_step);
+        if(!g_user_paused && !step){
+            if(action==m::forward && (capabilities&32))seek=g_cfg.scrub_step;
+            if(action==m::rewind && (capabilities&64))seek=-g_cfg.scrub_step;
+        }
         if(step) {
             if(step>0)cur_engine().next_track(); else cur_engine().prev_track(pair<0 && !normal);
             g_np.skipped(g_cur_x,now);
@@ -4991,7 +5085,7 @@ void VISE_CALL on_tick(void*, double dt)
         // Ignore extra bumpers to avoid matching a longer shortcut.
         const WORD shoulders = XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
         auto held = [&](WORD c) {
-            return c && !(playback_gate.blocked & c) && (g_pad_now & c) == c && (g_pad_now & shoulders & ~c) == 0;
+            return c && !(mapped_buttons & c) && !(playback_gate.blocked & c) && (g_pad_now & c) == c && (g_pad_now & shoulders & ~c) == 0;
         };
         const bool wheel_controls = g_cfg.wheel_volume && menu_open;
         const bool up = wheel_controls && held(g_cfg.pad_wheel_vol_up);
@@ -5082,7 +5176,7 @@ void VISE_CALL on_tick(void*, double dt)
         o.wheel_open = g_cfg.show_controls && input && (wheel_visible || speaker);
         if (o.wheel_open) {
             o.controls = controls_list(our_live() || phone_panel,speaker,cur_engine().visible_count());
-            o.controls_title = phone_panel ? (cur_engine().bluetooth_caps()?"BLUETOOTH CONTROLS":"BLUETOOTH AUDIO") : (our_live() || speaker) ? "CUSTOM RADIO CONTROLS" : "RADIO CONTROLS";
+            o.controls_title = phone_panel ? ("Bluetooth | "+cur_engine().bluetooth_device()) : (our_live() || speaker) ? "CUSTOM RADIO CONTROLS" : "RADIO CONTROLS";
         }
         o.source_ms = std::max(g_source_ms, g_note_ms);
         o.wheel_source=o.source_ms && o.source_ms==menu_source_ms;

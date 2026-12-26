@@ -399,6 +399,18 @@ void Menu::reload_after(const Field &f) {
     if (act.load(fresh)) data = std::move(fresh);
 }
 std::string Menu::display(const Field &f,const std::string &value) const {
+    if(f.key=="map_button"){
+        static const char* buttons[]={"r2","l2","r1","l1","r3","l3","cross","circle","square","triangle","up","down","left","right","options","create"};
+        static const char* xbox[]={"RT","LT","RB","LB","RS","LS","A","B","X","Y","Up","Down","Left","Right","Menu","View"};
+        for(int i=0;i<16;++i)if(value==buttons[i])return binding_xbox()?xbox[i]:upper(value);
+    }
+    if(f.key.starts_with("bind_")){
+        if(value=="pause")return "Play / pause";
+        if(value=="louder")return "Volume up";
+        if(value=="quieter")return "Volume down";
+        if(value=="forward")return "Seek forward";
+        if(value=="rewind")return "Seek back";
+    }
     if (f.kind=="pad" && !value.empty() && act.pad_label) {
         auto name=act.pad_label(value,binding_names());
         if (!name.empty()) return name;

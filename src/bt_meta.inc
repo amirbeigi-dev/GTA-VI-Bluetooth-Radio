@@ -10,7 +10,7 @@ static_assert(offsetof(PhoneSnapshot,bytes)==800);
 struct PhoneMetadata {
     ULONGLONG next=0;
     uint32_t image=0, caps=0, duration=0, position=0;
-    std::string title, artist;
+    std::string title, artist, device;
     std::shared_ptr<const std::vector<uint8_t>> art;
     bool poll(ULONGLONG now) {
         if(now<next)return false;
@@ -25,6 +25,7 @@ struct PhoneMetadata {
                 const auto tick=GetTickCount64();
                 if(lock==WAIT_OBJECT_0 && p->magic==0x32495442 && p->tick<=tick && tick-p->tick<2500
                     && !p->title[255] && !p->artist[255] && !p->state[255]){
+                    device=p->state;
                     caps=p->caps; duration=p->duration; position=(std::min)(p->position,duration);
                     title=p->title[0]?p->title:"Bluetooth";
                     artist=p->title[0]?p->artist:p->state;
@@ -43,7 +44,7 @@ struct PhoneMetadata {
         }
         if(map)CloseHandle(map);
         if(gate)CloseHandle(gate);
-        if(!good){caps=duration=position=image=0;art.reset();title="Bluetooth";artist="Waiting for receiver";}
+        if(!good){device="Not connected";caps=duration=position=image=0;art.reset();title="Bluetooth";artist="Waiting for receiver";}
         return true;
     }
 };

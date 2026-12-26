@@ -1,0 +1,88 @@
+name: Passive receiver and mapping
+on:
+  push:
+    branches: [main]
+    paths: [bluetooth/passive/**, .github/workflows/passive.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: letilav0/VISE
+          ref: 331c34c436040ece900668ce9da5e3d89cd6210f
+          persist-credentials: false
+          path: vise-sdk-src
+      - run: cmake -S vise-sdk-src -B build/sdk
+      - run: cmake --install build/sdk --prefix "$env:GITHUB_WORKSPACE/sdk-install"
+      - run: cmake -S . -B build/mod -A x64 -DCMAKE_PREFIX_PATH="$env:GITHUB_WORKSPACE/sdk-install" -DVISE_ROOT="$env:GITHUB_WORKSPACE/vise-sdk-src" -DGTA6CR_DEV_BUILD=OFF
+      - run: cmake --build build/mod --config Release --target gta6-custom-radio gta6cr_vise_abi --parallel 4
+      - run: build/mod/Release/gta6cr_vise_abi.exe (Resolve-Path "build/mod/modules/Release/gta6-custom-radio.asi").Path
+      - run: ./bluetooth/host/Build.ps1
+      - shell: cmd
+        run: call bluetooth\tests\windows\test.cmd
+      - name: Patch and restore Windows fixtures
+        run: |
+          $root=${env:ProgramFiles(x86)}
+          $vs=& "$root\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+          $exe='Bluetooth-Radio-Update-0.3.0-alpha.1.exe'
+          & "$vs\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /target:winexe /main:PatchEntry /platform:x64 /optimize+ "/out:$exe" /resource:build/phone/BluetoothRadio.exe,Receiver.bin /resource:build/mod/modules/Release/gta6-custom-radio.asi,Plugin.bin /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll bluetooth/installer/Setup.cs bluetooth/passive/Update.cs
+          if($LASTEXITCODE){throw 'Patch compilation failed'}
+          $p=Start-Process -FilePath "./$exe" -ArgumentList '--test' -Wait -PassThru
+          if($p.ExitCode){Get-Content hotfix-error.txt;throw 'Restore test failed'}
+          "$((Get-FileHash $exe).Hash.ToLower())  $exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passive-update
+          path: |
+            Bluetooth-Radio-Update-*.exe
+            SHA256SUMS.txt
+  gestures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: g++ -std=c++20 -Wall -Werror bluetooth/tests/mapping.cpp -o /tmp/triggers && /tmp/triggers
+  settings:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: letilav0/VISE
+          ref: 331c34c436040ece900668ce9da5e3d89cd6210f
+          persist-credentials: false
+          path: vise-sdk-src
+      - run: cmake -S vise-sdk-src -B build/sdk
+      - run: cmake --install build/sdk --prefix "$env:GITHUB_WORKSPACE/sdk-install"
+      - run: cmake -S tests -B build/tests -A x64
+      - run: cmake --build build/tests --config Release --target gta6cr_menu_tests --parallel 4
+      - run: build/tests/Release/gta6cr_menu_tests.exe package/plugins/gta6-custom-radio/radio.ini
+      - run: cmake -S . -B build/mod -A x64 -DCMAKE_PREFIX_PATH="$env:GITHUB_WORKSPACE/sdk-install" -DVISE_ROOT="$env:GITHUB_WORKSPACE/vise-sdk-src" -DGTA6CR_DEV_BUILD=OFF
+      - run: cmake --build build/mod --config Release --target gta6cr_menu_integration --parallel 4
+      - run: build/mod/Release/gta6cr_menu_integration.exe --check-native
+      - run: build/mod/Release/gta6cr_menu_integration.exe "$env:RUNNER_TEMP/menu-$([guid]::NewGuid())"
+  publish:
+    needs: [test, gestures, settings]
+    if: >-
+      startsWith(github.event.head_commit.message, 'release(passive): 0.3.0-alpha.1')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: passive-update
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create bt-v0.3.0-alpha.1 Bluetooth-Radio-Update-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.3.0-alpha.1 | Incoming audio and controller mapping' --notes 'For an existing 0.2.x install. Close VODKA, run the unsigned updater and select vodka.exe. Choose the PC on your paired phone. No automatic open or reconnect. A2DP availability depends on Windows and the phone. Use Controls > Controller Mapping in Custom Radio Settings. This updates both the ASI and receiver. Run again to undo before restoring older packages.'
