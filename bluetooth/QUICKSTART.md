@@ -2,15 +2,23 @@
 
 ## Control playback on the phone
 
+**iPhone showing BLE Unreachable** — Keep music playing, unlock the paired iPhone and open Settings → Bluetooth. Right-click Bluetooth Radio in the Windows tray, then choose **Phone controls → Find iPhone once**. This scans for up to 10 seconds if the BLE link is offline, checks the paired identity and requests only the Apple Media Service. If a matching advertisement is missing it uses the selected Windows pairing. Check the menu again after discovery. Verify Pause and Next on the phone. This does not change A2DP or enable automatic reconnect.
+
+- **iPhone BLE not seen** means no matching live device was found and the service request was unreachable.
+- **iPhone link failed** means Windows saw a link or matching device but could not reach the service.
+- **No Apple service** means the targeted query returned no AMS service. **Connect controls once** is an alternative for a full discovery.
+- **AMS link failed** indicates a failure opening the service. The next menu line gives more detail.
+
+
 While streaming, open **Bluetooth Radio → Phone controls** in the Windows tray. If the phone connects to BLE a few seconds late the receiver can now see it. For **BLE offline**, use **Connect controls once**. For **Select BLE phone**, pick the matching phone under **Select paired BLE phone**. This sends one discovery request to that device. No automatic reconnect. If the phone is missing, it needs a Windows BLE pairing. Audio pairing alone does not guarantee a control service.
 
 Test **Pause** and **Next** in this menu. Watch the phone to confirm the change. Sent means the write succeeded. A player may still refuse it. **No AMS or MCS** means this connection cannot control the phone. Unavailable commands are disabled. For supported players, double-tap R2 or L2 in the radio wheel to skip tracks. Hold to seek. Apple AMS supports app-defined jumps where advertised. MCS can use the configured number of seconds with Move Relative or writable Track Position.
 
 ## Install or update
 
-For 0.2.x through 0.4.x keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
+For 0.2.x through 0.5.0 keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
 
-Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.5.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
+Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.5.1-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
 
 Use **VODKA → Mods → VISE → Plugins → Bluetooth-Radio.asi**. Native mods is a separate list. Turn on VISE and the plugin for the next launch. Keep the data directory named **plugins/gta6-custom-radio**. Existing radio.ini is preserved and needs game_sound=1 and separate_stations=1. Do not install both ASIs.
 

@@ -25,7 +25,9 @@ sealed partial class Media {
             Request();
         }catch(Exception){State("Cannot save selection");}
     }
-    static void Request(){
+    static volatile bool findIPhone;
+    static void Request(bool iphone=false){
+        findIPhone=iphone;
         detail="";
         State("Checking controls");
         Interlocked.Increment(ref bindingRevision);
@@ -45,6 +47,8 @@ sealed partial class Media {
         lock(m)caps=m.mask;
         controls.DropDownItems.Add(m.kind=="Audio only"?reason:m.kind+" | "+(m.playing?"Playing":m.paused?"Paused":"State unknown")).Enabled=false;
         if(detail!="")controls.DropDownItems.Add(detail).Enabled=false;
+        var iphone=controls.DropDownItems.Add("Find iPhone once",null,(s,e)=>Request(true));
+        iphone.Enabled=m.kind=="Audio only" && reason!="Scanning iPhone" && reason!="Checking controls";
         controls.DropDownItems.Add("Connect controls once",null,(s,e)=>Request());
         var choose=new ToolStripMenuItem("Select paired BLE phone");
         choose.DropDownItems.Add("Match by phone name",null,(s,e)=>SelectDevice(phone,""));
@@ -97,23 +101,52 @@ sealed partial class Media {
                     if(match.Length==1){
                         var pick=match[0];
                         var connected=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected));
-                        if(explicitRequest || connected.Any(p=>p.Id==pick.Id)){
+                        bool linked=connected.Any(p=>p.Id==pick.Id);
+                        bool appleOnly=explicitRequest && findIPhone;
+                        if(explicitRequest || linked){
                             token.ThrowIfCancellationRequested();
                             if(revision!=bindingRevision)break;
-                            using(var device=await BluetoothLEDevice.FromIdAsync(pick.Id)){
+                            Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementReceivedEventArgs signal=null;
+                            if(appleOnly && !linked){
+                                State("Scanning iPhone");
+                                signal=await FindPhone(pick.Id,revision,token);
+                                Host.Log(signal==null?"No matching advertisement, using paired ID":"Matched a live paired iPhone");
+                            }
+                            token.ThrowIfCancellationRequested();
+                            if(revision!=bindingRevision)break;
+                            using(var device=await OpenOnTray(pick.Id,signal,revision,token)){
+                                token.ThrowIfCancellationRequested();
+                                if(revision!=bindingRevision)break;
                                 if(device==null){State("BLE access denied");break;}
                                 if(explicitRequest || device.ConnectionStatus==BluetoothConnectionStatus.Connected){
                                     State("Checking controls");
                                     // Exactly one discovery per session or deliberate selection.
-                                    var result=await device.GetGattServicesAsync(BluetoothCacheMode.Uncached);
+                                    // Query only AMS on the manual iPhone path. No second request on failure.
+                                    bool live=linked || signal!=null || device.ConnectionStatus==BluetoothConnectionStatus.Connected;
+                                    var result=appleOnly?
+                                        await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Cached):
+                                        await device.GetGattServicesAsync(BluetoothCacheMode.Uncached);
                                     try{
                                         token.ThrowIfCancellationRequested();
                                         if(revision!=bindingRevision)break;
-                                        if(result.Status!=GattCommunicationStatus.Success){State("BLE "+result.Status);break;}
+                                        if(result.Status!=GattCommunicationStatus.Success){
+                                            State(DiscoveryStatus(appleOnly,live,result.Status));
+                                            detail="Service discovery: "+result.Status;
+                                            Host.Log(detail);
+                                            break;
+                                        }
                                         var service=new[]{ams,Id(0x1849),Id(0x1848)}.Select(id=>result.Services.FirstOrDefault(x=>x.Uuid==id)).FirstOrDefault(x=>x!=null);
-                                        if(service==null){State("No AMS or MCS");break;}
-                                        if(device.ConnectionStatus!=BluetoothConnectionStatus.Connected){State("BLE offline");break;}
-                                        await new Media().Service(service,device,token,revision);
+                                        if(service==null){State(appleOnly?"No Apple service":"No AMS or MCS");break;}
+                                        if(!appleOnly && device.ConnectionStatus!=BluetoothConnectionStatus.Connected){State("BLE offline");break;}
+                                        try{
+                                            await new Media().Service(service,device,token,revision,appleOnly);
+                                        }catch(OperationCanceledException){throw;}
+                                         catch(Exception ex) when(appleOnly){
+                                            State("AMS link failed");
+                                            detail="AMS: "+ex.Message;
+                                            Host.Log(detail);
+                                            break;
+                                        }
                                         if(!token.IsCancellationRequested && revision==bindingRevision)State("Controls offline");
                                         break;
                                     }finally{if(result.Services!=null)foreach(var service in result.Services)service.Dispose();}

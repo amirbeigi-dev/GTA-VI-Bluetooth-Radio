@@ -1,3 +1,9 @@
+# 0.5.1-alpha.1 • iPhone control discovery
+
+- Start device access from the Windows tray thread to support consent prompts.
+- Add Find iPhone once for paired devices. Scan only on request, check identity and query AMS directly. Retain full discovery as a separate manual option.
+- Distinguish unreachable devices, missing AMS and subscription errors. Leave incoming audio and the no-reconnect policy unchanged. iPhone hardware validation pending.
+
 # 0.5.0-alpha.1 • Phone playback controls
 
 - Detect a late incoming BLE connection and allow one manual discovery. Expose test commands and connection status in the tray. Never request an audio reconnect.

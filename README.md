@@ -1,15 +1,23 @@
 # GTA VI Bluetooth Radio
 
-**[0.5.0-alpha.1 Windows setup](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.5.0-alpha.1)** · One unsigned installer for a new setup or an upgrade from 0.2.x through 0.4.x. Keep the existing plugin enabled before closing VODKA. Run again to undo.
+**[0.5.1-alpha.1 Windows setup](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.5.1-alpha.1)** · One unsigned installer for a new setup or an upgrade from 0.2.x through 0.5.0. Keep the existing plugin enabled before closing VODKA. Run again to undo.
 
 [![Build and test](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml)
 [راهنمای فارسی](bluetooth/README.fa.md) · [Report a Bluetooth problem](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/issues/new?template=bluetooth.yml)
 
 Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/tree/v2.0.4). Stream a paired phone to an in-game car radio over Bluetooth. No phone app or Wi-Fi transport required.
 
-**0.5.0-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
+**0.5.1-alpha.1** • Windows x64 • VODKA / VISE • offline game build 1.0.2.1. Experimental. The first version played on an iPhone setup in game. Hardware validation of this update is still needed.
 
 ## Control playback on the phone
+
+**iPhone showing BLE Unreachable** — Keep music playing, unlock the paired iPhone and open Settings → Bluetooth. Right-click Bluetooth Radio in the Windows tray, then choose **Phone controls → Find iPhone once**. This scans for up to 10 seconds if the BLE link is offline, checks the paired identity and requests only the Apple Media Service. If a matching advertisement is missing it uses the selected Windows pairing. Check the menu again after discovery. Verify Pause and Next on the phone. This does not change A2DP or enable automatic reconnect.
+
+- **iPhone BLE not seen** means no matching live device was found and the service request was unreachable.
+- **iPhone link failed** means Windows saw a link or matching device but could not reach the service.
+- **No Apple service** means the targeted query returned no AMS service. **Connect controls once** is an alternative for a full discovery.
+- **AMS link failed** indicates a failure opening the service. The next menu line gives more detail.
+
 
 While streaming, open **Bluetooth Radio → Phone controls** in the Windows tray. If the phone connects to BLE a few seconds late the receiver can now see it. For **BLE offline**, use **Connect controls once**. For **Select BLE phone**, pick the matching phone under **Select paired BLE phone**. This sends one discovery request to that device. No automatic reconnect. If the phone is missing, it needs a Windows BLE pairing. Audio pairing alone does not guarantee a control service.
 
@@ -18,7 +26,7 @@ Test **Pause** and **Next** in this menu. Watch the phone to confirm the change.
 ## Install or upgrade
 
 1. Pair the phone with Windows. Close VODKA (including its tray icon), the game and any earlier receiver.
-2. In [Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) choose **Bluetooth-Radio-Setup-0.5.0-alpha.1.exe**. Pick **vodka.exe** once. Setup keeps existing VISE or fetches and checks the pinned 0.9.10 bundle if missing. It refuses ambiguous loader installations.
+2. In [Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) choose **Bluetooth-Radio-Setup-0.5.1-alpha.1.exe**. Pick **vodka.exe** once. Setup keeps existing VISE or fetches and checks the pinned 0.9.10 bundle if missing. It refuses ambiguous loader installations.
 3. Open **Mods → VISE → Plugins → Bluetooth-Radio.asi**. Enable it and play. Changes take effect next launch. Select the Bluetooth station in the car. If the phone asks where to play, choose this PC. No CMD or background service is needed.
 
 The fork replaces the earlier Custom Radio ASI. Its switch controls the whole fork. Keep only one copy. Reopen Setup to restore the previous installation. See [Quick start and troubleshooting](bluetooth/QUICKSTART.md) and [Changelog](bluetooth/CHANGELOG.md).

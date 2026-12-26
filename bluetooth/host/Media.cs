@@ -52,8 +52,8 @@ sealed partial class Media {
     }
     static async Task Listen(GattCharacteristic c,Action<byte[]> onValue) {
         c.ValueChanged+=(s,a)=>{try{onValue(Bytes(a.CharacteristicValue));}catch(Exception){Host.Log("Invalid metadata");}};
-        if(await c.WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify)!=GattCommunicationStatus.Success)
-            throw new InvalidOperationException("GATT notification");
+        var status=await c.WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify);
+        if(status!=GattCommunicationStatus.Success)throw new InvalidOperationException("Notifications "+status);
     }
     static int Ms(string value) {
         double seconds;
@@ -175,7 +175,7 @@ sealed partial class Media {
         Host.Log(kind+" "+(automatic?"auto ":"")+detail);
     }
     readonly bool[] direct={true,true};
-    async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision) {
+    async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision,bool appleOnly) {
         bool ios=s.Uuid==ams;
         var cmd=await Get(s,ios?remote:Id(0x2BA4));
         if(!Writable(cmd))throw new IOException("No writable control point");
@@ -184,13 +184,20 @@ sealed partial class Media {
             // AMS transport requests until a real capabilities update arrives.
             lock(this)mask=15;
             try{await Listen(cmd,Commands);}
-            catch(Exception){Host.Log("AMS command list unavailable");}
+            catch(Exception){
+                if(appleOnly && device.ConnectionStatus!=BluetoothConnectionStatus.Connected)throw;
+                Host.Log("AMS command list unavailable");
+            }
+            ct.ThrowIfCancellationRequested();
+            if(revision!=bindingRevision)return;
+            if(device.ConnectionStatus!=BluetoothConnectionStatus.Connected)throw new IOException("Control link closed");
             try{
                 var data=await Get(s,update);
                 if(data!=null){
-                    var full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
+                    GattCharacteristic full=null;
                     await Listen(data,b=>{var pending=UpdateApple(full,b,ct);});
                     await Write(data,0,1);
+                    full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
                     await Write(data,2,0,2,3);
                 }
             }catch(Exception){Host.Log("AMS metadata unavailable, retaining manual controls");}
@@ -327,6 +334,7 @@ sealed partial class Media {
         }
     }
     internal static void Test() {
+        TestPhoneSelection();
         Follow.Test();
         var remoteTest=new Media();
         remoteTest.Commands(new byte[]{2,3,4,9,10});

@@ -166,6 +166,8 @@ static class Host {
                     menu.Items.Add("Open diagnostics",null,(a,b)=>Process.Start("explorer.exe",home));
                     e.Cancel=false;
                 };
+                // Create the message target before a background task can request BLE consent.
+                Media.Tray=new WindowsFormsSynchronizationContext();
                 Log("Starting");
                 var discovery=Task.Run(RefreshPhones);
                 var loop=Task.Run(Listen);
