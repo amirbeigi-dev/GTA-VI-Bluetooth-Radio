@@ -32,7 +32,9 @@ Toggle-Radio $runner
 Assert-True (Test-Path -LiteralPath "$runner\$asi") 'Toggle on'
 Expect-Refusal { Install-Radio $runner $payload $viseDir } 'Already managed'
 Toggle-Radio $runner
+Set-Content -LiteralPath "$runner\vise.log" -Value "generated log"
 Restore-Radio $runner
+Assert-True ((Loader-Status $runner) -eq 'missing') 'Cannot reinstall after restore'
 foreach ($rel in @($radioDir,$asi,$off)+$loaderFiles) { Assert-True (!(Test-Path -LiteralPath "$runner\$rel")) $rel }
 Check-Hash "$runner\vodka.exe" $original
 Check-Hash "$runner\other.dat" $other
@@ -83,3 +85,26 @@ Assert-True $refused 'Expected a failed install'
 Check-Hash "$runner\plugins" $guard
 foreach ($rel in $loaderFiles+@('.bt-radio\active.json')) { Assert-True (!(Test-Path -LiteralPath "$runner\$rel")) $rel }
 Write-Host 'PASS: install failure leaves original files in place'
+# Inject an error precisely at the last rename, after staging the five loader files and radio folder.
+& {
+    $runner="$lab\Late failure"
+    Fixture $runner
+    $originalMove=${function:Move-Unique}
+    $marker="$lab\late-failure-observed"
+    function Move-Unique($from,$to) {
+        if ($to -eq "$runner\$asi" -and $from.Contains('\stage\')) {
+            foreach($rel in $loaderFiles+@($radioDir)) {
+                Assert-True (Test-Path -LiteralPath "$runner\$rel") "Not staged yet: $rel"
+            }
+            Set-Content -LiteralPath $marker -Value 'late failure'
+            throw 'Test failure during final placement'
+        }
+        & $originalMove $from $to
+    }
+    Expect-Refusal { Install-Radio $runner $payload $viseDir } 'Test failure during final placement'
+    Assert-True (Test-Path -LiteralPath $marker) 'Did not reach failure injection'
+    foreach ($rel in $loaderFiles+@($radioDir,$asi,'.bt-radio\active.json')) {
+        Assert-True (!(Test-Path -LiteralPath "$runner\$rel")) "Failed to roll back: $rel"
+    }
+    Write-Host 'PASS: forced failure after VISE and radio directory placement restored the clean runner'
+}

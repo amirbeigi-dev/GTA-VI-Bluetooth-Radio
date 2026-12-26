@@ -20,6 +20,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          $ProgressPreference='SilentlyContinue'
           $file='GTA-VI-Bluetooth-Radio-0.1.0-alpha.2.zip'
           New-Item -ItemType Directory -Path kit | Out-Null
           $package=Join-Path "$pwd\kit" $file

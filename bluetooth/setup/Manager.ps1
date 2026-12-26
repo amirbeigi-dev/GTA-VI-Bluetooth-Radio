@@ -97,7 +97,9 @@ function Get-Vise($cache) {
     $file=Join-Path $cache 'VISE-0.9.10.zip'
     if (!(Test-Path -LiteralPath $file)) {
         $tmp=Join-Path $cache ((New-Id)+'.zip')
-        Invoke-WebRequest -UseBasicParsing -Uri $viseURL -OutFile $tmp
+        Write-Host 'Downloading VISE 0.9.10 from GitHub and checking its SHA-256...'
+        $ProgressPreference='SilentlyContinue'
+        Invoke-WebRequest -UseBasicParsing -Uri $viseURL -OutFile $tmp -TimeoutSec 120
         Check-Hash $tmp $viseSHA
         Move-Unique $tmp $file
     }
@@ -187,6 +189,10 @@ function Restore-Radio($root) {
             Move-Unique $saved "$root\$rel"
             if ((Tree-Hash "$root\$rel") -ne $s.before.PSObject.Properties[$rel].Value) { throw 'Restore check failed.' }
         }
+    }
+    if ($s.addedVise -and !$keepLoader -and (Test-Path -LiteralPath "$root\vise.log" -PathType Leaf)) {
+        # A clean install refuses a pre-existing log. Keep new logs with the retired files.
+        Move-Unique "$root\vise.log" "$work\after\vise.log"
     }
     Move-Unique "$root\.bt-radio\active.json" "$work\restored.json"
     Write-Host "Radio restored. New settings retained in $work\after" -ForegroundColor Green

@@ -11,6 +11,12 @@ Experimental Windows x64 fork of [GTA6 Custom Radio v2.0.4](https://github.com/k
 
 Run **bluetooth/Test-Bluetooth.cmd** before installing anything in the game. Only use a Windows build of this fork for the in-game phase. The original project's downloads and installer do not include Bluetooth.
 
+## VODKA setup and recovery
+
+[Download the Windows manager](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/setup-v0.1.0-alpha.1) · [Backup and restore guide](bluetooth/setup/README.md)
+
+After a successful probe, close the game and launcher. Extract the manager outside the runner folder. Open **Radio-Manager.cmd** and select **vodka.exe**. It checks for VISE, verifies any pre-existing Custom Radio backup before replacement and can toggle or restore the radio. Choose **1** separately for a copy of a known save directory. The Native mods switch does not control VISE.
+
 ## Which download do I need?
 
 Open **[Releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases)** and expand Assets. The two source archives are for development.
