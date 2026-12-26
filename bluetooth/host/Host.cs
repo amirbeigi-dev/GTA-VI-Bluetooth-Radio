@@ -36,6 +36,21 @@ static class Host {
         string saved=choice;
         return saved.Length==0 ? (list.Length==1?list[0]:null) : list.FirstOrDefault(p=>p.Id==saved);
     }
+    internal sealed class Watchdog {
+        long last=-1, since;
+        public bool Check(long frames,long ms,bool playing) {
+            if(frames!=last || !playing) { last=frames; since=ms; }
+            return playing && ms-since>=7500;
+        }
+    }
+    static async Task TimeoutAfter(this Task task,int ms) {
+        if(await Task.WhenAny(task,Task.Delay(ms))!=task)throw new TimeoutException();
+        await task;
+    }
+    static async Task<T> TimeoutAfter<T>(this Task<T> task,int ms) {
+        await ((Task)task).TimeoutAfter(ms);
+        return await task;
+    }
     static async Task Connect() {
         int delay=1500;
         while(!stop) {
@@ -48,8 +63,8 @@ static class Host {
                     status="Connecting";
                     using(var connection=AudioPlaybackConnection.TryCreateFromId(phone.Id)) {
                         if(connection==null) throw new IOException("No endpoint");
-                        await connection.StartAsync();
-                        var result=await connection.OpenAsync();
+                        await connection.StartAsync().AsTask().TimeoutAfter(15000);
+                        var result=await connection.OpenAsync().AsTask().TimeoutAfter(20000);
                         if(result.Status!=AudioPlaybackConnectionOpenResultStatus.Success) throw new IOException(result.Status.ToString());
                         if(stop || revision!=rev) continue;
                         status="Connected - play on phone";
@@ -58,9 +73,21 @@ static class Host {
                             var media=Task.Run(()=>Media.Run(phone,session.Token));
                             try {
                                 var rx=new Receiver();
-                                rx.StopRequested=()=>stop || revision!=rev || connection.State==AudioPlaybackConnectionState.Closed;
+                                var watch=new Watchdog();
+                                var clock=Stopwatch.StartNew();
+                                long checkAt=0;
+                                rx.StopRequested=()=>{
+                                    if(stop || revision!=rev)return true;
+                                    if(clock.ElapsedMilliseconds<checkAt)return false;
+                                    checkAt=clock.ElapsedMilliseconds+400;
+                                    return connection.State==AudioPlaybackConnectionState.Closed;
+                                };
                                 long prev=0,report=0;
                                 rx.Progress=(frames,max,silent)=>{
+                                    if(watch.Check(frames,clock.ElapsedMilliseconds,Media.ReportsPlayback)){
+                                        Log("Stalled capture while playing");
+                                        throw new IOException("Stalled");
+                                    }
                                     status=frames==prev?"Waiting for audio":"Live";
                                     if(frames>prev) delay=1500;
                                     prev=frames;
@@ -93,7 +120,10 @@ static class Host {
     static int Main(string[] args) {
         try {
             Directory.CreateDirectory(home);
-            if(args.Length==1 && args[0]=="--test"){Receiver.SelfTest();Media.Test();return 0;}
+            if(args.Length==1 && args[0]=="--test"){Receiver.SelfTest();Media.Test();
+                var w=new Watchdog();
+                if(w.Check(0,0,false)||w.Check(0,50000,false)||w.Check(480,51000,true)||!w.Check(480,59000,true)||w.Check(960,59500,true))return 3;
+                return 0;}
             int pid;
             if(args.Length!=1 || !int.TryParse(args[0],out pid))return 1;
             bool first;

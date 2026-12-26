@@ -7,7 +7,7 @@
 // The named mutex guards both header and data. Never wait on the game thread.
 namespace bt_radio {
 constexpr uint32_t magic = 0x31525442; // BTR1
-constexpr uint32_t capacity = 48000, prefill = 4800, max_lag = 14400;
+constexpr uint32_t capacity = 48000, prefill = 19200, max_lag = 38400;
 struct Header {
     uint32_t id, generation;
     uint64_t frames, tick;
@@ -20,17 +20,20 @@ static_assert(sizeof(Shared) == 192032);
 class Reader {
     uint32_t generation_ = 0;
     uint64_t at_ = 0;
+    uint64_t floor_ = 0;
     bool primed_ = false;
 public:
     bool ready(const Header& h, uint64_t now, size_t needed) {
         if (h.id != magic || h.active != 1 || h.tick > now || now - h.tick > 350 ||
             !h.generation || !needed || needed > capacity) {
+            if (generation_ == h.generation) floor_ = h.frames;
             primed_ = false;
             return false;
         }
         if (!primed_ || generation_ != h.generation || at_ > h.frames ||
             h.frames - at_ > max_lag) {
-            if (h.frames < prefill) return false;
+            if (generation_ != h.generation || floor_ > h.frames) floor_ = 0;
+            if (h.frames - floor_ < prefill) return false;
             at_ = h.frames - prefill;
             generation_ = h.generation;
             primed_ = true;

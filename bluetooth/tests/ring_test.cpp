@@ -8,22 +8,23 @@ int main() {
     Reader reader;
     int16_t out[4800]{};
     assert(!reader.ready(m.header,100,2400));
-    m.header = {magic,1,4799,100,1,0};
+    m.header = {magic,1,prefill-1,100,1,0};
     assert(!reader.ready(m.header,100,2400));
-    m.header.frames = 4800;
+    m.header.frames = prefill;
     for (int i=0;i<48000;i++) {
         m.samples[2*i]=int16_t(i); m.samples[2*i+1]=int16_t(~i);
     }
     assert(reader.pull(m,100,out,2400));
     assert(out[0]==0 && out[1]==-1 && out[4798]==2399);
     assert(reader.pull(m,100,out,2400) && out[0]==2400);
+    for(unsigned i=4800;i<prefill;i+=480)assert(reader.pull(m,100,out,480) && out[0]==int16_t(i));
     assert(!reader.pull(m,100,out,1));
-    m.header.frames=52000;
+    m.header.frames=47200+prefill;
     assert(reader.pull(m,102,out,2400));
     assert(out[0]==int16_t(47200) && out[1600]==0 && out[4798]==1599);
     assert(!reader.ready(m.header,451,2400));
     assert(!reader.ready(m.header,99,2400));
-    m.header.generation=2; m.header.frames=4900;
+    m.header.generation=2; m.header.frames=prefill+100;
     assert(reader.pull(m,101,out,2400) && out[0]==100);
     m.header.active=0;
     assert(!reader.pull(m,101,out,2400));
@@ -36,11 +37,11 @@ int main() {
     std::mt19937 rng(42);
     for (int pass=0;pass<20000;++pass) {
         Reader fresh;
-        m.header.frames=4800ull+rng();
+        m.header.frames=uint64_t(prefill)+rng();
         const int frames=1+int(rng()%2400);
         assert(fresh.pull(m,100,out,frames));
         for(int j=0;j<frames;j++) {
-            auto pos=(m.header.frames-4800+j)%capacity;
+            auto pos=(m.header.frames-prefill+j)%capacity;
             assert(out[2*j]==int16_t(pos) && out[2*j+1]==int16_t(~pos));
         }
     }

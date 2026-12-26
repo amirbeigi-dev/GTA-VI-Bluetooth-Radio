@@ -31,16 +31,20 @@ int main(){
     {
         BluetoothSource source;
         assert(source.waiting() && refs==0);
-        now=900; up=true; m.header={bt_radio::magic,12,4800,900,1,0};
+        now=900; up=true; m.header={bt_radio::magic,12,bt_radio::prefill,900,1,0};
         m.samples[0]=123; m.samples[1]=-567;
         assert(!source.waiting() && refs==2);
         int16_t out[4800]{};
         assert(source.read(out,2400)==2400 && out[0]==123 && out[1]==-567);
         result=258; assert(source.waiting());
+        assert(!source.get(out,480) && out[0]==123); // Worker retries without submitting silence.
+        result=0; m.samples[4800]=432;
+        assert(source.get(out,480) && out[0]==432);
+        result=258;
         assert(source.read(out,2400)==2400 && out[0]==0 && out[1]==0);
         result=WAIT_ABANDONED; assert(source.waiting() && refs==0);
         result=0; now=2000; assert(source.waiting() && refs==0);
-        now=2500; m.header={bt_radio::magic,13,4800,2500,1,0};
+        now=2500; m.header={bt_radio::magic,13,bt_radio::prefill,2500,1,0};
         assert(!source.waiting() && refs==2);
         m.header.active=0; assert(source.waiting() && refs==0);
     }

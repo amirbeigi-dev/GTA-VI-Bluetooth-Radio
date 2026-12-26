@@ -22,6 +22,7 @@ sealed class Media {
     static readonly byte[] apple={0,1,3,4,7,9,10}, standard={1,2,49,48};
     static volatile Media current=new Media();
     public static string Label=>current.kind;
+    public static bool ReportsPlayback {get { var m=current;lock(m)return m.playing; }}
     volatile string kind="Audio only";
     string title="",artist="";
     int duration,position,mask;
@@ -138,7 +139,7 @@ sealed class Media {
                 await Task.Delay(3500,ct);
                 string t,a;
                 lock(this){if(art!=null || title=="" || artist=="")continue;t=title;a=artist;}
-                RandomAccessStreamReference match=null;
+                IRandomAccessStreamReference match=null;
                 int count=0;
                 foreach(var session in manager.GetSessions()){
                     var p=await session.TryGetMediaPropertiesAsync();
