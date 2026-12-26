@@ -11,7 +11,7 @@ using System.Security.Cryptography;
 using System.Net;
 using static System.IO.Path;
 
-static class Setup {
+static partial class Setup {
     const string title="Bluetooth Radio for VODKA", plugin=@"plugins\Bluetooth-Radio.asi", old=@"plugins\gta6-custom-radio.asi";
     const string viseURL="https://github.com/letilav0/VISE/releases/download/v0.9.10/VISE-Runner-Bundle-0.9.10-windows-x64.zip";
     const string viseHash="41347f3544e188437c1a8f82ca8f8cfaa033301bb4f0f22086ae75ad530d2468";

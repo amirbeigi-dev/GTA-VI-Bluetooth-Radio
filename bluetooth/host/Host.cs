@@ -45,11 +45,59 @@ static class Host {
         string saved=choice;
         return saved.Length==0 ? (list.Length==1?list[0]:null) : list.FirstOrDefault(p=>p.Id==saved);
     }
-    internal sealed class Watchdog {
-        long last=-1, since;
-        public bool Check(long frames,long ms,bool playing) {
-            if(frames!=last || !playing) { last=frames; since=ms; }
-            return playing && ms-since>=7500;
+    // A missing endpoint or a silent song does not mean the A2DP transport closed.
+    internal sealed class Link {
+        long closedAt=-1;
+        public bool Lost(long now,bool closed) {
+            if(!closed){closedAt=-1;return false;}
+            if(closedAt<0)closedAt=now;
+            return now>=20000 && now-closedAt>=6000;
+        }
+    }
+    static async Task CapturePhone(DeviceInformation phone,AudioPlaybackConnection connection,int rev) {
+        var link=new Link();
+        var clock=Stopwatch.StartNew();
+        bool lost=false;
+        long checkAt=0;
+        Func<bool> done=()=>{
+            if(stop || suspended || revision!=rev || lost)return true;
+            long now=clock.ElapsedMilliseconds;
+            if(now>=checkAt){
+                checkAt=now+400;
+                lost=link.Lost(now,connection.State==AudioPlaybackConnectionState.Closed);
+                if(lost)Log("A2DP confirmed closed");
+            }
+            return lost;
+        };
+        int wait=1000;
+        while(!done()){
+            var rx=new Receiver{StopRequested=done};
+            long prev=0,report=0,prevSilent=0;
+            status="Connected - waiting for audio";
+            rx.Progress=(frames,max,silent)=>{
+                bool live=frames-prev>silent-prevSilent;
+                status=live?"Live":"Waiting for audio";
+                if(live)wait=1000;
+                prevSilent=silent;prev=frames;
+                detail="Longest capture gap "+max+" ms";
+                if(frames>=report){
+                    Task.Run(()=>Log("frames="+frames+" maxGapMs="+max+" silentFrames="+silent));
+                    report=frames+1440000;
+                }
+            };
+            try {
+                var reason=await Task.Factory.StartNew(()=>{
+                    uint index=0;
+                    IntPtr h=AvSetMmThreadCharacteristics("Audio",ref index);
+                    try {return rx.Run(phone.Id,true,false);}
+                    finally {if(h!=IntPtr.Zero) AvRevertMmThreadCharacteristics(h);}
+                },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                Log("Capture only: "+reason);
+            } catch(OperationCanceledException) when(stop || revision!=rev || lost || suspended){return;}
+              catch(Exception ex){Log("Capture only: "+rx.Stage+" "+ex.HResult.ToString("X8"));}
+            status="Connected - waiting for audio";
+            for(int t=0;t<wait && !done();t+=250)await Task.Delay(250);
+            wait=Math.Min(8000,wait*2);
         }
     }
     static async Task TimeoutAfter(this Task task,int ms) {
@@ -61,10 +109,11 @@ static class Host {
         return await task;
     }
     static async Task Connect() {
-        int delay=1500;
+        int delay=5000,attempts=0,lastRevision=revision;
         while(!stop) {
             if(suspended){status="Disconnected";await Task.Delay(300);continue;}
             int rev=revision;
+            if(lastRevision!=rev){lastRevision=rev;attempts=0;delay=5000;}
             try {
                 phones=(await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector())).ToArray();
                 var phone=Select(phones);
@@ -74,8 +123,20 @@ static class Host {
                     using(var connection=AudioPlaybackConnection.TryCreateFromId(phone.Id)) {
                         if(connection==null) throw new IOException("No endpoint");
                         await connection.StartAsync().AsTask().TimeoutAfter(15000);
-                        var result=await connection.OpenAsync().AsTask().TimeoutAfter(20000);
-                        if(result.Status!=AudioPlaybackConnectionOpenResultStatus.Success) throw new IOException(result.Status.ToString());
+                        if(stop || revision!=rev)continue;
+                        if(attempts<2){
+                            attempts++;
+                            var result=await connection.OpenAsync().AsTask().TimeoutAfter(45000);
+                            if(result.Status!=AudioPlaybackConnectionOpenResultStatus.Success){
+                                Log("Open "+result.Status);
+                                throw new IOException(result.Status.ToString());
+                            }
+                        }else{
+                            // Leave the sink available to a phone-initiated connection.
+                            status="Select PC on phone";
+                            while(!stop && revision==rev && connection.State!=AudioPlaybackConnectionState.Opened)
+                                await Task.Delay(500);
+                        }
                         if(stop || revision!=rev) continue;
                         status="Connected - play on phone";
                         activePhone=phone;
@@ -83,36 +144,9 @@ static class Host {
                         using(var session=CancellationTokenSource.CreateLinkedTokenSource(end.Token)) {
                             var media=Task.Run(()=>Media.Run(phone,session.Token));
                             try {
-                                var rx=new Receiver();
-                                var watch=new Watchdog();
-                                var clock=Stopwatch.StartNew();
-                                long checkAt=0;
-                                rx.StopRequested=()=>{
-                                    if(stop || revision!=rev)return true;
-                                    if(clock.ElapsedMilliseconds<checkAt)return false;
-                                    checkAt=clock.ElapsedMilliseconds+400;
-                                    return connection.State==AudioPlaybackConnectionState.Closed;
-                                };
-                                long prev=0,report=0,prevSilent=0;
-                                rx.Progress=(frames,max,silent)=>{
-                                    if(watch.Check(frames,clock.ElapsedMilliseconds,Media.ReportsPlayback)){
-                                        Log("Stalled capture while playing");
-                                        throw new IOException("Stalled");
-                                    }
-                                    status=frames-prev<=silent-prevSilent?"Waiting for audio":"Live";
-                                    prevSilent=silent;
-                                    if(frames>prev) delay=1500;
-                                    prev=frames;
-                                    detail="Longest capture gap "+max+" ms";
-                                    if(frames>=report){Task.Run(()=>Log("frames="+frames+" maxGapMs="+max+" silentFrames="+silent));report=frames+1440000;}
-                                };
-                                string reason=await Task.Factory.StartNew(()=>{
-                                    uint index=0;
-                                    IntPtr h=AvSetMmThreadCharacteristics("Audio",ref index);
-                                    try {return rx.Run(phone.Id,true,false);}
-                                    finally {if(h!=IntPtr.Zero) AvRevertMmThreadCharacteristics(h);}
-                                },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
-                                Log("Capture stopped "+reason);
+                                var uptime=Stopwatch.StartNew();
+                                await CapturePhone(phone,connection,rev);
+                                if(uptime.ElapsedMilliseconds>=60000){attempts=0;delay=5000;}
                             } finally {
                                 session.Cancel();
                                 await Task.WhenAny(media,Task.Delay(1000));
@@ -125,7 +159,7 @@ static class Host {
             if(!stop && revision==rev) {
                 if(phones.Length>0 && Select(phones)!=null) status="Reconnecting";
                 for(int t=0;t<delay && !stop && revision==rev;t+=250) await Task.Delay(250);
-                delay=Math.Min(10000,delay*2);
+                delay=Math.Min(30000,delay*2);
             }
         }
     }
@@ -135,8 +169,10 @@ static class Host {
             Directory.CreateDirectory(home);
             if(args.Length==2 && args[0]=="--test-reader")return Media.CheckReader(args[1]);
             if(args.Length==1 && args[0]=="--test"){Receiver.SelfTest();Media.Test();
-                var w=new Watchdog();
-                if(w.Check(0,0,false)||w.Check(0,50000,false)||w.Check(480,51000,true)||!w.Check(480,59000,true)||w.Check(960,59500,true))return 3;
+                var w=new Link();
+                if(w.Lost(0,true)||w.Lost(19000,true)||w.Lost(19500,false))return 3;
+                for(int t=20000;t<180000;t+=500)if(w.Lost(t,t%3000<2000))return 4;
+                if(w.Lost(180000,true)||w.Lost(185999,true)||!w.Lost(186000,true))return 5;
                 return 0;}
             int pid;
             if(args.Length!=1 || !int.TryParse(args[0],out pid))return 1;

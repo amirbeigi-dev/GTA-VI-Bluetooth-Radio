@@ -1,0 +1,48 @@
+name: Connection hotfix
+on:
+  push:
+    branches: [main]
+    paths: [bluetooth/hotfix/**, .github/workflows/connection-fix.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./bluetooth/host/Build.ps1
+      - shell: cmd
+        run: call bluetooth\tests\windows\test.cmd
+      - name: Patch and restore Windows fixtures
+        run: |
+          $root=${env:ProgramFiles(x86)}
+          $vs=& "$root\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+          $exe='Bluetooth-Radio-Update-0.2.1-alpha.1.exe'
+          & "$vs\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /target:winexe /main:PatchEntry /platform:x64 /optimize+ "/out:$exe" /resource:build/phone/BluetoothRadio.exe,Receiver.bin /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll bluetooth/installer/Setup.cs bluetooth/hotfix/Update.cs
+          if($LASTEXITCODE){throw 'Patch compilation failed'}
+          $p=Start-Process -FilePath "./$exe" -ArgumentList '--test' -Wait -PassThru
+          if($p.ExitCode){Get-Content hotfix-error.txt;throw 'Restore test failed'}
+          "$((Get-FileHash $exe).Hash.ToLower())  $exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connection-update
+          path: |
+            Bluetooth-Radio-Update-*.exe
+            SHA256SUMS.txt
+  publish:
+    needs: test
+    if: startsWith(github.event.head_commit.message, 'release(receiver): 0.2.1-alpha.1')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: connection-update
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create bt-v0.2.1-alpha.1 Bluetooth-Radio-Update-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.2.1-alpha.1 | Connection update' --notes 'Update only for 0.2.0-alpha.1. Close the game and VODKA, run the unsigned updater and select vodka.exe. Keeps A2DP open across capture failures and disables the VISE update reminder. Re-run to undo before uninstalling the base package.'

@@ -1,4 +1,6 @@
 # GTA VI Bluetooth Radio
+**Already on 0.2.0-alpha.1?** [Apply the connection update](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/tag/bt-v0.2.1-alpha.1). Close VODKA and select vodka.exe. This also sets [vise] update_reminder=false, disabling the VISE update check. Run the updater again to undo before restoring the original package.
+
 
 [![Build and test](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/actions/workflows/build.yml)
 [راهنمای فارسی](bluetooth/README.fa.md) · [Report a Bluetooth problem](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/issues/new?template=bluetooth.yml)
