@@ -3,6 +3,8 @@ using System;
 using System.Linq;
 using System.IO.MemoryMappedFiles;
 using System.Text;
+using System.IO;
+using System.Windows.Forms;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Diagnostics;
@@ -20,7 +22,22 @@ sealed class Media {
     static Guid Id(int n)=>new Guid(n,0,0x1000,0x80,0,0,0x80,0x5f,0x9b,0x34,0xfb);
     static readonly string[] names={"Play","Pause","Next","Previous","Repeat","Forward","Back"};
     static readonly byte[] apple={0,1,3,4,7,9,10}, standard={1,2,49,48};
-    static volatile Media current=new Media();
+    static Media current=new Media();
+    static volatile DeviceInformation[] paired=new DeviceInformation[0];
+    static int bindingRevision;
+    static string BindingFile=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GTAVIBluetoothRadio","media-device.txt");
+    static void Bind(DeviceInformation phone,string id) {
+        try{
+            File.WriteAllLines(BindingFile,new[]{phone.Id,id});
+            Interlocked.Increment(ref bindingRevision);
+        }catch(Exception){Host.Log("Cannot save media device");}
+    }
+    internal static void AddDeviceMenu(ContextMenuStrip menu,DeviceInformation phone){
+        var controls=new ToolStripMenuItem("Phone controls (paired BLE)");
+        controls.DropDownItems.Add("Match by phone name",null,(s,e)=>Bind(phone,""));
+        foreach(var item in paired)controls.DropDownItems.Add(item.Name,null,(s,e)=>Bind(phone,item.Id));
+        menu.Items.Add(controls);
+    }
     public static string Label=>current.kind;
     public static bool ReportsPlayback {get { var m=current;lock(m)return m.playing; }}
     volatile string kind="Audio only";
@@ -84,7 +101,7 @@ sealed class Media {
         var r=await s.GetCharacteristicsForUuidAsync(id);
         return r.Status==GattCommunicationStatus.Success?r.Characteristics.FirstOrDefault():null;
     }
-    async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct) {
+    async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision) {
         bool ios=s.Uuid==ams;
         var cmd=await Get(s,ios?remote:Id(0x2BA4));
         byte[] codes=ios?apple:standard;
@@ -121,7 +138,7 @@ sealed class Media {
             kind=ios?"AMS":"MCS";
             current=this;
             var covers=Task.Run(()=>Covers(ct));
-            while(!ct.IsCancellationRequested && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
+            while(!ct.IsCancellationRequested && revision==bindingRevision && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
                 for(int i=0;i<codes.Length;++i)
                     if(events[i].WaitOne(0) && cmd!=null && (mask&(1<<i))!=0 && !ct.IsCancellationRequested)await Write(cmd,codes[i]);
                 await Task.Delay(80,ct);
@@ -162,23 +179,29 @@ sealed class Media {
     }
     public static async Task Run(DeviceInformation phone,CancellationToken token) {
         while(!token.IsCancellationRequested) {
+            int revision=bindingRevision;
             try {
                 var all=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
+                paired=all.Where(p=>!string.IsNullOrWhiteSpace(p.Name)).ToArray();
                 var match=all.Where(p=>!string.IsNullOrWhiteSpace(p.Name) && string.Equals(p.Name,phone.Name,StringComparison.OrdinalIgnoreCase)).ToArray();
+                if(File.Exists(BindingFile)){
+                    var binding=File.ReadAllLines(BindingFile);
+                    if(binding.Length==2 && binding[0]==phone.Id && binding[1]!="")match=all.Where(p=>p.Id==binding[1]).ToArray();
+                }
                 if(match.Length==1) {
                     using(var device=await BluetoothLEDevice.FromIdAsync(match[0].Id)){
                         if(device!=null)foreach(var guid in new[]{ams,Id(0x1849),Id(0x1848)}) {
                             token.ThrowIfCancellationRequested();
                             var result=await device.GetGattServicesForUuidAsync(guid);
                             if(result.Status!=GattCommunicationStatus.Success || result.Services.Count==0)continue;
-                            using(var s=result.Services[0])await new Media().Service(s,device,token);
+                            using(var s=result.Services[0])await new Media().Service(s,device,token,revision);
                             break;
                         }
                     }
                 }
             } catch(OperationCanceledException){return;}
               catch(Exception e){Host.Log("BLE "+e.GetType().Name+" "+e.HResult.ToString("X8"));}
-            await Task.Delay(25000,token);
+            for(int i=0;i<50 && revision==bindingRevision;i++)await Task.Delay(500,token);
         }
     }
     static void Put(MemoryMappedViewAccessor v,int offset,string s) {
@@ -210,6 +233,17 @@ sealed class Media {
         }
     }
     [System.Runtime.InteropServices.DllImport("kernel32.dll",EntryPoint="GetTickCount64")]static extern ulong Clock();
+    internal static int CheckReader(string reader) {
+        current=new Media{title="Test",artist="Artist",duration=90000,position=32500,mask=15,image=7,art=new byte[]{1,2,123}};
+        using(var cts=new CancellationTokenSource()){
+            var publisher=Task.Run(()=>Publish(()=>"Fixture",cts.Token));
+            using(var process=Process.Start(new ProcessStartInfo(reader,"meta"){UseShellExecute=false})){
+                if(!process.WaitForExit(8000))return 9;
+                cts.Cancel();
+                return process.ExitCode;
+            }
+        }
+    }
     internal static void Test() {
         var m=new Media();
         m.Apple(new byte[]{2,2,0,65});m.Apple(new byte[]{2,3,0,49,46,53});m.Apple(new byte[0]);

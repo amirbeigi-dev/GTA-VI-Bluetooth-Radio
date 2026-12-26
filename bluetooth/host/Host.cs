@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
-using System.Collections.Generic;
+
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -19,6 +19,15 @@ static class Host {
     static readonly string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GTAVIBluetoothRadio");
     static string Pref=>Path.Combine(home,"phone.txt");
     static volatile string status="Starting", detail="", choice="";
+    static volatile bool suspended;
+    static volatile DeviceInformation activePhone;
+    static async Task RefreshPhones() {
+        while(!stop) {
+            try {phones=(await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector())).ToArray();}
+            catch(Exception) {Log("Cannot refresh paired phones");}
+            await Task.Delay(8000);
+        }
+    }
     static volatile DeviceInformation[] phones=new DeviceInformation[0];
     static volatile bool stop;
     static int revision;
@@ -54,6 +63,7 @@ static class Host {
     static async Task Connect() {
         int delay=1500;
         while(!stop) {
+            if(suspended){status="Disconnected";await Task.Delay(300);continue;}
             int rev=revision;
             try {
                 phones=(await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector())).ToArray();
@@ -68,6 +78,7 @@ static class Host {
                         if(result.Status!=AudioPlaybackConnectionOpenResultStatus.Success) throw new IOException(result.Status.ToString());
                         if(stop || revision!=rev) continue;
                         status="Connected - play on phone";
+                        activePhone=phone;
                         Log("A2DP opened");
                         using(var session=CancellationTokenSource.CreateLinkedTokenSource(end.Token)) {
                             var media=Task.Run(()=>Media.Run(phone,session.Token));
@@ -82,17 +93,18 @@ static class Host {
                                     checkAt=clock.ElapsedMilliseconds+400;
                                     return connection.State==AudioPlaybackConnectionState.Closed;
                                 };
-                                long prev=0,report=0;
+                                long prev=0,report=0,prevSilent=0;
                                 rx.Progress=(frames,max,silent)=>{
                                     if(watch.Check(frames,clock.ElapsedMilliseconds,Media.ReportsPlayback)){
                                         Log("Stalled capture while playing");
                                         throw new IOException("Stalled");
                                     }
-                                    status=frames==prev?"Waiting for audio":"Live";
+                                    status=frames-prev<=silent-prevSilent?"Waiting for audio":"Live";
+                                    prevSilent=silent;
                                     if(frames>prev) delay=1500;
                                     prev=frames;
                                     detail="Longest capture gap "+max+" ms";
-                                    if(frames>=report){Log("frames="+frames+" maxGapMs="+max+" silentFrames="+silent);report=frames+1440000;}
+                                    if(frames>=report){Task.Run(()=>Log("frames="+frames+" maxGapMs="+max+" silentFrames="+silent));report=frames+1440000;}
                                 };
                                 string reason=await Task.Factory.StartNew(()=>{
                                     uint index=0;
@@ -109,6 +121,7 @@ static class Host {
                     }
                 }
             } catch(Exception e) {Log("A2DP "+e.GetType().Name+" "+e.HResult.ToString("X8"));}
+            activePhone=null;
             if(!stop && revision==rev) {
                 if(phones.Length>0 && Select(phones)!=null) status="Reconnecting";
                 for(int t=0;t<delay && !stop && revision==rev;t+=250) await Task.Delay(250);
@@ -120,6 +133,7 @@ static class Host {
     static int Main(string[] args) {
         try {
             Directory.CreateDirectory(home);
+            if(args.Length==2 && args[0]=="--test-reader")return Media.CheckReader(args[1]);
             if(args.Length==1 && args[0]=="--test"){Receiver.SelfTest();Media.Test();
                 var w=new Watchdog();
                 if(w.Check(0,0,false)||w.Check(0,50000,false)||w.Check(480,51000,true)||!w.Check(480,59000,true)||w.Check(960,59500,true))return 3;
@@ -144,14 +158,17 @@ static class Host {
                     menu.Items.Add(detail).Enabled=false;
                     foreach(var d in phones) {
                         var item=new ToolStripMenuItem(d.Name){Checked=choice==d.Id};
-                        item.Click+=(a,b)=>{choice=d.Id;Interlocked.Increment(ref revision);try{File.WriteAllText(Pref,choice);}catch(Exception){Log("Cannot save selection");}};
+                        item.Click+=(a,b)=>{choice=d.Id;suspended=false;Interlocked.Increment(ref revision);try{File.WriteAllText(Pref,choice);}catch(Exception){Log("Cannot save selection");}};
                         menu.Items.Add(item);
                     }
-                    menu.Items.Add("Reconnect",null,(a,b)=>Interlocked.Increment(ref revision));
+                    if(activePhone!=null)Media.AddDeviceMenu(menu,activePhone);
+                    if(!suspended)menu.Items.Add("Disconnect for another speaker",null,(a,b)=>{suspended=true;Interlocked.Increment(ref revision);});
+                    menu.Items.Add("Reconnect",null,(a,b)=>{suspended=false;Interlocked.Increment(ref revision);});
                     menu.Items.Add("Open diagnostics",null,(a,b)=>Process.Start("explorer.exe",home));
                     e.Cancel=false;
                 };
                 Log("Starting");
+                var discovery=Task.Run(RefreshPhones);
                 var loop=Task.Run(Connect);
                 var info=Task.Run(()=>Media.Publish(()=>status,end.Token));
                 timer.Interval=300;
@@ -161,7 +178,7 @@ static class Host {
                 };
                 timer.Start(); Application.Run();
                 stop=true; end.Cancel(); tray.Visible=false;
-                Task.WaitAll(new[]{loop,info},4000);
+                try{Task.WaitAll(new[]{loop,info},4000);}catch(AggregateException ex){ex.Handle(x=>x is OperationCanceledException);}
                 Log("Stopped");
             }
             return 0;

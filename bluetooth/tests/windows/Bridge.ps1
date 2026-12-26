@@ -23,7 +23,7 @@ namespace BTRadio {
         public void Start() { if(playing) throw new Exception("Already started"); playing=true; }
         public void Stop() { if(!playing) throw new Exception("Already stopped"); playing=false; }
         public void Latency() {} public void Supported() {} public void Mix() {}
-        public void Period() {} public void Reset() {} public void Event() {}
+        public void Period() {} public void Reset() {} public void Event(IntPtr signal) {}
         public void Buffer(uint frames,out IntPtr data) {
             if (queued+frames>14400) throw new Exception("Buffer overrun");
             data=buffer=Marshal.AllocHGlobal((int)frames*4);

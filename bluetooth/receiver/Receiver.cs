@@ -54,7 +54,7 @@ struct Format { public ushort tag,channels; public uint rate,bytes; public ushor
 interface Client {
     void Init(int mode,uint flags,long duration,long period,ref Format format,IntPtr session);
     void Size(out uint frames); void Latency(); void Padding(out uint queued); void Supported(); void Mix(); void Period();
-    void Start(); void Stop(); void Reset(); void Event();
+    void Start(); void Stop(); void Reset(); void Event(IntPtr signal);
     void Service(ref Guid id,[MarshalAs(UnmanagedType.IUnknown)] out object result);
 }
 [ComImport, Guid("c8adbd64-e71e-48a0-a4de-185c395cd317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -292,6 +292,7 @@ public sealed class Receiver {
         if (Matched==1) Detail=""; // Ignore unrelated endpoints that failed lookup.
         return Matched==1;
     }
+    AutoResetEvent packet;
     public Func<bool> StopRequested;
     public Action<long,long,long> Progress;
     bool Quit() {
@@ -316,7 +317,9 @@ public sealed class Receiver {
             }
             uint n; input.Next(out n);
             if(n==0) {
-                Thread.Sleep(2); continue;
+                if(packet==null) Thread.Sleep(2);
+                else packet.WaitOne(20); // also drain on timeout for drivers that miss callbacks
+                continue;
             }
             IntPtr p; uint flags;
             ulong position;
@@ -340,6 +343,10 @@ public sealed class Receiver {
         }
     }
     public string Run(string deviceId,bool live,bool compare) {
+        try { return CaptureSession(deviceId,live,compare); }
+        finally { if(packet!=null) {packet.Dispose(); packet=null;} }
+    }
+    string CaptureSession(string deviceId,bool live,bool compare) {
         var timer=Stopwatch.StartNew();
         while(!Find(deviceId)) {
             if(StopRequested!=null && Quit()) throw new OperationCanceledException();
@@ -349,7 +356,17 @@ public sealed class Receiver {
         Stage="OPEN_PCM";
         var audio=Interface<Client>(mic);
         var format=Stereo();
-        audio.Init(0,0x88000000u,2500000,0,ref format,IntPtr.Zero);
+        if(StopRequested!=null){
+            packet=new AutoResetEvent(false);
+            try {
+                audio.Init(0,0x88040000u,4000000,0,ref format,IntPtr.Zero);
+                audio.Event(packet.SafeWaitHandle.DangerousGetHandle());
+            } catch(COMException) {
+                packet.Dispose(); packet=null;
+                audio=Interface<Client>(mic);
+                audio.Init(0,0x88000000u,2500000,0,ref format,IntPtr.Zero);
+            }
+        } else audio.Init(0,0x88000000u,2500000,0,ref format,IntPtr.Zero);
         audio.Size(out CaptureCapacity);
         object service; Guid cid=typeof(Capture).GUID; audio.Service(ref cid,out service);
         Capture input=(Capture)service;

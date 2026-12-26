@@ -6082,7 +6082,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     fm::overlay_set_frame_hook(&pause_menu_frame);   // the settings page while no script ticks come (#70)
     if (api.register_tick(&on_tick, nullptr, &g_tick) == VISE_OK) {
         g_tick_registered = true;
-        if(g_game_sound && data_root==mdir && !_wcsicmp(executable.c_str(),(bin+L"\\vodka.exe").c_str()) &&
+        if(g_cfg.wheel_mode && g_cfg.game_sound && data_root==mdir && !_wcsicmp(executable.c_str(),(bin+L"\\vodka.exe").c_str()) &&
            !_wcsicmp(mdir.c_str(),(bin+L"\\plugins").c_str())) {
             for(const auto& station:g_extras)if(station.src.url=="bluetooth:pcm") {
                 const auto file=dir+L"\\BluetoothRadio.exe";
