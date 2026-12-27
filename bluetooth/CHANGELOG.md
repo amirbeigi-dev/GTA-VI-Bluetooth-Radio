@@ -1,3 +1,10 @@
+# 0.6.4-alpha.1 • iPhone remote
+
+- Run the media remote independently of phone audio. Before, it stopped as soon as audio dropped, so an iPhone could never pair while it was available. Keep it on in later sessions until turned off.
+- While the remote is on, let the iPhone open the control link. Accept a single paired subscriber. Several subscribers control nothing.
+- Stop waiting for a media service query after 20 seconds and discard late replies. Show the remote state in the tray and the control report.
+- iPhone hardware validation pending.
+
 # 0.6.3-alpha.1 • Automatic phone controls
 
 - Hold a Bluetooth LE session to the one paired phone that is playing, so track changes and exit pause no longer depend on a manual query that Windows abandons after a few seconds. Resume waiting after a dropped link. Try three times when the phone is reachable but its media service is not listed yet.
