@@ -2,33 +2,22 @@
 
 ## Control playback on the phone
 
-**Try the media remote first for BLE Unreachable.** Keep audio playing from the phone. In the Windows tray open **Bluetooth Radio → Phone controls → Start media remote**. Open Bluetooth settings on the phone and select your PC if necessary. Verify pairing on both devices. Keep your existing audio pairing. The PC advertises a BLE Consumer Control service while enabled. It requests the Apple Media Service once for a unique paired match while advertising. If unavailable it still listens for incoming media key subscriptions during the 60-second setup window. The tray updates as the link changes. Media keys can activate immediately during the 20-second Apple service check. A late result is discarded. If **Saved phone differs** appears, check the paired list. **[Audio match]** indicates a unique Windows container or name match. Confirm only your own phone. For a missing match use **Select paired BLE phone** and select only your phone. If controls stay disabled use **Copy control report** once the in-progress label clears. It excludes device identifiers and track information. Use **Stop media remote** to stop advertising. The remote is opt-in per session. The PC must support BLE peripheral mode. No extra driver, Wi-Fi, phone app, keyboard or mouse configuration is required.
+Change and pause songs on the phone itself. Controlling the phone from the game is an experiment. Next, Previous and pausing when you leave the car didn't work on the iPhone we tested. Windows gives apps no public way to send these commands over the Bluetooth audio connection.
 
-- **Media keys** — try **Toggle** and **Next** in the tray. With Bluetooth auto-pause enabled, leaving a live station sends a discrete Pause once. Use Play manually to return without playback feedback. Fast-forward and rewind use short holds. The player determines how far to move.
-- **Keys + AMS** — Apple service commands with media keys for additional actions. Automatic resume requires playback feedback. A sent key alone does not confirm playback.
-- **Invite iPhone (AMS only)** — alternative for phones which do not subscribe to media keys. Advertise a local service and query the paired phone once.
-- **No BLE peripheral role** — these two modes need a capability unavailable on this adapter. Existing audio and client modes remain available.
+The **Phone controls** menu of the tray icon tries separate Bluetooth LE links instead (Apple AMS, MCS and a media remote). They may do nothing on your phone. To try the iPhone remote:
 
-The following client modes are still available.
+1. Forget the PC in iPhone **Settings → Bluetooth** and remove the iPhone in Windows Bluetooth settings.
+2. Start the game, right-click **Bluetooth Radio** in the Windows tray and choose **Turn on iPhone remote**.
+3. On the iPhone open **Settings → Bluetooth**, tap the PC's name and accept the code on both devices.
+4. Play music with the PC as output. If the PC is not offered for audio, add the iPhone in Windows Bluetooth settings. Then try **Next** under **Phone controls**.
 
-
-**iPhone showing BLE Unreachable** — Keep music playing, unlock the paired iPhone and open Settings → Bluetooth. Right-click Bluetooth Radio in the Windows tray, then choose **Phone controls → Find iPhone once**. This scans for up to 10 seconds if the BLE link is offline, checks the paired identity and requests only the Apple Media Service. If a matching advertisement is missing it uses the selected Windows pairing. Check the menu again after discovery. Verify Pause and Next on the phone. This does not change A2DP or enable automatic reconnect.
-
-- **iPhone BLE not seen** means no matching live device was found and the service request was unreachable.
-- **iPhone link failed** means Windows saw a link or matching device but could not reach the service.
-- **No Apple service** means the targeted query returned no AMS service. **Connect controls once** is an alternative for a full discovery.
-- **AMS link failed** indicates a failure opening the service. The next menu line gives more detail.
-
-
-While streaming, open **Bluetooth Radio → Phone controls** in the Windows tray. If the phone connects to BLE a few seconds late the receiver can now see it. For **BLE offline**, use **Connect controls once**. For **Select BLE phone**, pick the matching phone under **Select paired BLE phone**. This sends one discovery request to that device. No automatic reconnect. If the phone is missing, it needs a Windows BLE pairing. Audio pairing alone does not guarantee a control service.
-
-Test **Pause** and **Next** in this menu. Watch the phone to confirm the change. Sent means the write succeeded. A player may still refuse it. **No AMS or MCS** means the client mode could not find a control service. Try the media remote. Unavailable commands are disabled. For supported players, double-tap R2 or L2 in the radio wheel to skip tracks. Hold to seek. Apple AMS supports app-defined jumps where advertised. MCS can use the configured number of seconds with Move Relative or writable Track Position.
+While the remote is on, the PC is visible over Bluetooth LE. **Turn off iPhone remote** stops it. **Copy control report** in the same menu gives details for a problem report.
 
 ## Install or update
 
-For 0.2.x through 0.6.1 keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
+For 0.2.x through 0.6.4 keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
 
-Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.6.2-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
+Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.7.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
 
 Use **VODKA → Mods → VISE → Plugins → Bluetooth-Radio.asi**. Native mods is a separate list. Turn on VISE and the plugin for the next launch. Keep the data directory named **plugins/gta6-custom-radio**. Existing radio.ini is preserved and needs game_sound=1 and separate_stations=1. Do not install both ASIs.
 

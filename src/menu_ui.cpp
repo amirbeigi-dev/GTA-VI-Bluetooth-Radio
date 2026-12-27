@@ -357,7 +357,7 @@ bool Menu::show_field(const Field &f, Tier tier) const {
         if (f.key == "spotify_boost") return audio_path() == AudioPath::game && upper(get("spotify_player")) != "BROWSER"
             && !opened_without_spotify_capture;
     }
-    if (f.key == "hide_uninstalled") return get("spotify") == "1" || get("tidal") == "1";
+    if (f.key == "hide_uninstalled") return get("spotify") == "1" || get("tidal") == "1" || get("telegram") == "1";
     // Stations of their own play through the game's speakers, on the wheel.
     if (f.key == "separate_stations") return get("game_sound") == "1" && upper(get("mode")) == "WHEEL";
     if (f.key == "show_custom" || f.key == "double_tap_station")

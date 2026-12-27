@@ -253,10 +253,11 @@ struct Config {
     bool tidal = true;                                // "TIDAL" source on Custom
     bool tidal_launch = true;                         // start the TIDAL app when its source is selected
     bool media_app = false;                           // "Media app" source: any app or browser tab Windows lists (#113)
+    bool telegram = true;                             // "Telegram" source: the music playing in Telegram Desktop
     bool double_tap_custom = true;                    // double-tap D-pad Right in a vehicle: back to your station (#117)
     std::string double_tap_station = "previous";      // where it goes: "previous" or a station's hash (hex)
     int ad_breaks = 0;                                // % chance of a game advert / news break after a song (#106)
-    bool hide_uninstalled = true;                     // a source whose app is missing stays hidden (Spotify, TIDAL)
+    bool hide_uninstalled = true;                     // a source whose app is missing stays hidden (Spotify, TIDAL, Telegram)
     float spotify_boost = 0.0f;                       // dB on top of Spotify's automatic level
     bool soloist_prepare_early = true, soloist_restore_volume = true;
     int soloist_game_volume = 75;
@@ -665,9 +666,12 @@ const char kDefaultIni[] =
     "; 1 = a \"Media app\" source: whatever app or browser tab is playing in Windows' media controls ([untitled],\n"
     "; YouTube Music or Deezer in a browser, a music player, ...) plays through the game, steered like Spotify.\n"
     "media_app=0\n"
+    "; Telegram: a \"Telegram\" source that plays the music of your Telegram Desktop chats through the game, steered like\n"
+    "; Spotify (next / previous song, pause when you leave the car). Play a song in a Telegram chat first.\n"
+    "telegram=1\n"
     ";\n"
     "; hide_uninstalled: 1 = a streaming source only appears when its app is installed on this PC\n"
-    "; (Spotify and TIDAL are checked; Apple Music is not). 0 = show every source you enabled.\n"
+    "; (Spotify, TIDAL and Telegram are checked; Apple Music is not). 0 = show every source you enabled.\n"
     "hide_uninstalled=1\n"
     ";\n"
     "; With the Spotify app and game_sound=1, Spotify is heard through the game like your music (the app\n"
@@ -888,6 +892,7 @@ Config parse_config(const std::string& text)
         else if (k == "PLACE_KEEP") c.place_keep = v;
         else if (k == "CLUB_LIGHTS") c.club_lights = atoi(v.c_str()) != 0;
         else if (k == "SPEECH_HOLD_MS") c.speech_hold_ms = std::clamp(atoi(v.c_str()), 0, 10000);
+        else if (k == "TELEGRAM") c.telegram = atoi(v.c_str()) != 0;
         if (k == "CONTROLS_PRESET") preset = fm::menu::controls_preset(v);
         else if (k == "MODE") {
             c.radio_off_mode = upper(v) == "RADIO_OFF";
@@ -2028,7 +2033,7 @@ struct ExtraStation {
     uint32_t hash = 0;
     std::wstring logo;       // logo.png / .jpg in its folder, or empty (Custom's picture)
     std::vector<std::wstring> files;
-    // Chunk C: station.ini source = local (default) / spotify / apple / tidal / youtube (+ link = ...) / a link.
+    // Chunk C: station.ini source = local (default) / spotify / apple / tidal / telegram / youtube (+ link = ...) / a link.
     std::string source, link;
     fm::Station src;         // what its engine plays
     bool streaming = false;  // an app or a link instead of its folder's songs
@@ -2252,6 +2257,7 @@ void classify_station(ExtraStation& s)
     else if (kind == "spotify") s.src.media = 1;
     else if (kind == "apple" || kind == "applemusic") s.src.media = 2;
     else if (kind == "tidal") s.src.media = 3;
+    else if (kind == "telegram") s.src.media = 5;
     else if (kind == "mediaapp" || kind == "media") s.src.media = 4;   // any app or browser tab Windows lists (#113)
     else if (kind.rfind("stream:", 0) == 0) {   // an internet radio stream (#112), played live by ffmpeg
         std::string url = trim(s.source.substr(s.source.find(':') + 1));
@@ -2287,7 +2293,7 @@ bool server_source(const fm::Station& st) { return st.url.rfind("plex:", 0) == 0
 std::map<int, std::pair<int, int>> g_server_x;
 std::atomic<bool> g_world_dirty{false};   // a station's world settings changed on the Stations page   // -> {station (g_extras index), its source there (a group's member)}
 
-// A source as station.ini writes it: spotify / apple / tidal, or its link.
+// A source as station.ini writes it: spotify / apple / tidal / telegram, or its link.
 std::string source_key(const fm::Station& st)
 {
     if (st.url == "bluetooth:pcm") return "bluetooth";
@@ -2295,6 +2301,7 @@ std::string source_key(const fm::Station& st)
     if (st.media == 2) return "apple";
     if (st.media == 3) return "tidal";
     if (st.media == 4) return "mediaapp";
+    if (st.media == 5) return "telegram";
     if (st.live_ffmpeg) return "stream:" + st.url;   // an internet radio stream (streams.txt, #112)
     return st.url;
 }
@@ -3156,7 +3163,7 @@ bool save_sources_off()
     CloseHandle(h);
     return ok;
 }
-bool app_source(const std::string& id) { return id == "spotify" || id == "apple" || id == "tidal" || id == "media"; }
+bool app_source(const std::string& id) { return id == "spotify" || id == "apple" || id == "tidal" || id == "media" || id == "telegram"; }
 // Takes a source off Custom (or puts it back), keeping at least one: with none left, Local Music comes back.
 void set_custom_source_off(int i, bool off)
 {
@@ -3238,9 +3245,11 @@ static int g_spotify_station = -1; // tick-owned, retained when hidden; never id
 static int g_apple_station = -1;   // tick-owned, retained when hidden; never identify by display name
 static int g_tidal_station = -1;   // same for the TIDAL source
 static int g_media_station = -1;   // same for the "Media app" source (#113)
-// Library sources cannot occupy the dedicated Spotify / Apple Music / TIDAL slots or the Local Music fallback.
+static int g_telegram_station = -1;   // same for the Telegram source
+// Library sources cannot occupy the dedicated slots of the streaming apps or the Local Music fallback.
 static size_t library_slot_limit() {
-    return fm::RadioEngine::kMaxStations-(g_spotify_station<0 ? 1 : 0)-(g_apple_station<0 ? 1 : 0)-(g_tidal_station<0 ? 1 : 0)-(g_media_station<0 ? 1 : 0)-(g_has_local ? 0 : 1);
+    return fm::RadioEngine::kMaxStations-(g_spotify_station<0 ? 1 : 0)-(g_apple_station<0 ? 1 : 0)-(g_tidal_station<0 ? 1 : 0)-(g_media_station<0 ? 1 : 0)-
+           (g_telegram_station<0 ? 1 : 0)-(g_has_local ? 0 : 1);
 }
 bool can_add_nonlocal_source()
 {
@@ -3532,6 +3541,7 @@ static std::vector<fm::menu::StationRow> menu_stations()
         else if (s.src.media == 2) { what = "Plays Apple Music."; tag = "Apple Music"; }
         else if (s.src.media == 3) { what = "Plays TIDAL."; tag = "TIDAL"; }
         else if (s.src.media == 4) { what = "Plays the Media app: whatever app or browser tab Windows lists as playing."; tag = "Media app"; }
+        else if (s.src.media == 5) { what = "Plays the music of your Telegram Desktop chats."; tag = "Telegram"; }
         else if (s.src.url.rfind("plex:", 0) == 0) { what = "Plays from Plex: " + s.src.url.substr(5); tag = "Plex"; }
         else if (s.src.url.rfind("subsonic:", 0) == 0) {
             what = "Plays from Subsonic: " + (s.src.url.rfind("subsonic:name:", 0) == 0 ? s.src.url.substr(14) : s.name);
@@ -3566,7 +3576,7 @@ static std::vector<fm::menu::StationRow> menu_stations()
                          name + " (no room)", 3});
     }
     if (g_started_separate && g_extras.empty())
-        out.push_back({"In Sources, turn on Spotify, Apple Music or TIDAL or add a YouTube link, or make a folder in the stations folder, "
+        out.push_back({"In Sources, turn on Spotify, Apple Music, TIDAL or Telegram or add a YouTube link, or make a folder in the stations folder, "
                          "then restart the game.", "No stations of your own yet", 0});
     return out;
 }
@@ -5806,8 +5816,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     // TIDAL register a URL protocol on install; the known install folders are the fallback).
     const bool spotify_on = g_cfg.spotify && (!g_cfg.hide_uninstalled || fm::streaming_app_installed(1));
     const bool tidal_on = g_cfg.tidal && (!g_cfg.hide_uninstalled || fm::streaming_app_installed(3));
+    const bool telegram_on = g_cfg.telegram && (!g_cfg.hide_uninstalled || fm::streaming_app_installed(5));
     if (g_cfg.spotify && !spotify_on) logf("custom-radio: Spotify is not installed; its source stays hidden");
     if (g_cfg.tidal && !tidal_on) logf("custom-radio: TIDAL is not installed; its source stays hidden");
+    if (g_cfg.telegram && !telegram_on) logf("custom-radio: Telegram Desktop is not installed; its source stays hidden");
     g_spotify_station = -1;
     if (spotify_on) {
         g_spotify_station = (int)stations.size();
@@ -5839,6 +5851,14 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         ma.name = L"Media app";
         ma.media = 4;
         stations.push_back(std::move(ma));
+    }
+    g_telegram_station = -1;
+    if (telegram_on) {
+        g_telegram_station = (int)stations.size();
+        fm::Station tg;
+        tg.name = L"Telegram";
+        tg.media = 5;
+        stations.push_back(std::move(tg));
     }
     write_text_if_missing(dir + L"\\youtube.txt", kDefaultYoutube);
     std::vector<std::string> yt_urls;
@@ -5953,7 +5973,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     source_ids.fill({});
     for(size_t i=0;i<stations.size();++i){
         const auto& s=stations[i];
-        if(s.media)source_ids[i]=s.media==1?"spotify":s.media==2?"apple":s.media==3?"tidal":"media";
+        if(s.media)source_ids[i]=s.media==1?"spotify":s.media==2?"apple":s.media==3?"tidal":s.media==5?"telegram":"media";
         else if(s.url.empty())source_ids[i]="local";
         else if(s.url.starts_with("plex:")){
             const auto name=s.url.substr(5);
@@ -6009,7 +6029,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
             }
         if (off) logf("custom-radio: %d source(s) switched off (Your sources)", off);
     }
-    bool x_media[5] = {};   // a station of your own uses this app (1 Spotify, 2 Apple Music, 3 TIDAL, 4 Media app)
+    bool x_media[6] = {};   // a station of your own uses this app (1 Spotify, 2 Apple Music, 3 TIDAL, 4 Media app, 5 Telegram)
     if (!separate && g_cfg.wheel_mode && g_cfg.game_sound)
         logf("stations: separate_stations=0: Custom holds all your sources (as always); stations\\ folders are not on the wheel");
     g_started_separate = separate;
@@ -6104,7 +6124,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
                     g_xwatch[i] = std::thread(watch_folder, s.dir, known, g_xeng[i].get());
             }
             const char* what = s.src.url == "bluetooth:pcm" ? "Bluetooth PCM" : s.src.media == 1 ? "Spotify" : s.src.media == 2 ? "Apple Music" : s.src.media == 3 ? "TIDAL"
-                             : s.src.media == 4 ? "the Media app" : s.src.live_ffmpeg ? "an internet radio stream"
+                             : s.src.media == 4 ? "the Media app" : s.src.media == 5 ? "Telegram" : s.src.live_ffmpeg ? "an internet radio stream"
                              : s.src.url.rfind("plex:", 0) == 0 ? "a Plex playlist" : s.src.url.rfind("subsonic:", 0) == 0
                              ? "a Subsonic playlist" : s.src.youtube ? "a YouTube link" : !s.src.url.empty() ? "a stream link" : nullptr;
             if (what)
@@ -6149,7 +6169,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         sc.apple_player = g_cfg.apple_music_player;
         sc.apple_launch = g_cfg.apple_music_launch;
         sc.tidal_launch = g_cfg.tidal_launch;
-        fm::spotify_set_available(spotify_on || x_media[1], g_cfg.apple_music || x_media[2], tidal_on || x_media[3]);
+        fm::spotify_set_available(spotify_on || x_media[1], g_cfg.apple_music || x_media[2], tidal_on || x_media[3],
+                                  telegram_on || x_media[5]);
         fm::spotify_set_media_app(g_cfg.media_app || x_media[4]);
         fm::spotify_start(&logf, sc);
         fm::spotcap_set_boost_db(g_cfg.spotify_boost);

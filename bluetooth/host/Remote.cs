@@ -28,7 +28,7 @@ sealed partial class Media {
         }catch(Exception){State("Cannot save selection");}
     }
     static volatile bool findIPhone;
-    enum Mode { Standard, Keys, Invite, Stop }
+    enum Mode { Standard, Invite, Stop }
     static volatile Mode requested;
     static volatile bool offering;
     static void Request(bool iphone=false,Mode mode=Mode.Standard){
@@ -38,6 +38,9 @@ sealed partial class Media {
         discovery="idle";game="waiting";
         State("Checking controls");
         Interlocked.Increment(ref bindingRevision);
+    }
+    static void DisposeServices(GattDeviceServicesResult result){
+        if(result.Services!=null)foreach(var service in result.Services)service.Dispose();
     }
     static string Name(string s)=>s.Trim().Replace('\u2019','\'').Replace('\u2018','\'');
     static bool SameName(string a,string b)=>!String.IsNullOrWhiteSpace(a) &&
@@ -66,9 +69,9 @@ sealed partial class Media {
     static string Report(){
         var m=current;
         var summary=Summary;
-        lock(m)return "BT Radio 0.6.2-alpha.1 | audio live="+Host.Live+" | "+summary+
+        lock(m)return "BT Radio 0.7.0-alpha.1 | audio live="+Host.Live+" | "+summary+
             Environment.NewLine+"paired="+paired.Length+" "+linkStats+" | last advert="+advert+" keys="+m.keyReady+
-            Environment.NewLine+"discovery="+discovery+" | capabilities="+m.Capabilities+
+            Environment.NewLine+"discovery="+discovery+" | "+RemoteLabel+" | capabilities="+m.Capabilities+
             " playing="+m.playing+" paused="+m.paused+" | "+game;
     }
     internal static Action AddDeviceMenu(ContextMenuStrip menu,DeviceInformation phone,Func<bool> active) {
@@ -76,9 +79,8 @@ sealed partial class Media {
         var header=controls.DropDownItems.Add("Status");
         var info=controls.DropDownItems.Add("Details");
         header.Enabled=info.Enabled=false;
-        var start=controls.DropDownItems.Add("Start media remote",null,(s,e)=>{if(active() && !offering)Request(false,Mode.Keys);});
         var invite=controls.DropDownItems.Add("Invite iPhone (AMS only)",null,(s,e)=>{if(active() && !offering)Request(false,Mode.Invite);});
-        var stop=controls.DropDownItems.Add("Stop media remote",null,(s,e)=>{if(active() && offering)Request(false,Mode.Stop);});
+        var stop=controls.DropDownItems.Add("Stop invitation",null,(s,e)=>{if(active() && offering)Request(false,Mode.Stop);});
         var iphone=controls.DropDownItems.Add("Find iPhone once",null,(s,e)=>{if(active() && !offering)Request(true);});
         var connect=controls.DropDownItems.Add("Connect controls once",null,(s,e)=>{if(active() && !offering)Request();});
         var copy=controls.DropDownItems.Add("Copy control report",null,(s,e)=>{
@@ -127,9 +129,9 @@ sealed partial class Media {
             copy.Text=offering && m.kind=="Audio only"?"Copy control report (in progress)":"Copy control report";
             info.Text=detail.Length>0?detail:"Audio and controls use separate Bluetooth links";
             bool busy=offering || reason=="Checking controls" || reason=="Scanning iPhone";
-            start.Visible=invite.Visible=iphone.Visible=connect.Visible=!offering;
+            invite.Visible=iphone.Visible=connect.Visible=!offering && !remoteWanted;
             stop.Visible=offering;
-            start.Enabled=invite.Enabled=connect.Enabled=online && !busy;
+            invite.Enabled=connect.Enabled=online && !busy;
             iphone.Enabled=online && !busy && m.kind=="Audio only";
             choose.Enabled=online && (!offering || (discovery=="idle" && m.kind=="Audio only"));
             for(int i=0;i<buttons.Length;i++)buttons[i].Enabled=(caps&(1<<i))!=0;
@@ -148,23 +150,42 @@ sealed partial class Media {
     }
 
     // Enumerate the Windows device list only. A late BLE connection is common
-    // after audio starts. No GATT access before Connected unless the user clicks.
+    // after audio starts. PhoneLink asks Windows to wait for the one matching phone.
     public static async Task Run(DeviceInformation phone,CancellationToken token) {
         int revision=bindingRevision;
-        bool explicitRequest=false;
+        bool explicitRequest=false, dropped=false, missed=false;
+        int misses=0;
         detail="";
         linkStats="";discovery="idle";advert="off";game="waiting";
         State("Audio only");
+        using(var link=new PhoneLink())
         while(!token.IsCancellationRequested) {
             try{
                 while(revision==bindingRevision) {
                     token.ThrowIfCancellationRequested();
+                    if(remoteWanted){
+                        // iOS attaches a remote only on a link that it opened itself.
+                        // Do not connect to the phone from this side in the meantime.
+                        link.Dispose();
+                        explicitRequest=false;
+                        var remote=remoteKeys;
+                        if(RemoteReady && remote!=null){
+                            detail="";
+                            discovery="opening";
+                            await ControlSession(remote,true,"remote",revision,token);
+                        }else{
+                            State("Waiting for iPhone remote");
+                            detail=RemoteLabel;
+                        }
+                        await Task.Delay(500,token);
+                        continue;
+                    }
                     if(explicitRequest && requested!=Mode.Standard){
                         var mode=requested;
-                        if(mode==Mode.Stop){State("Remote off");break;}
+                        if(mode==Mode.Stop){link.Dispose();State("Remote off");break;}
                         discovery="idle";linkStats="";advert="starting";selectedDuringSetup="";offering=true;
                         try{
-                            await Invite(phone,token,revision,mode==Mode.Keys);
+                            await Invite(phone,token,revision);
                         }catch(OperationCanceledException){throw;}
                          catch(Exception e){
                             State(e is NotSupportedException?"No BLE peripheral role":"Remote unavailable");
@@ -179,7 +200,7 @@ sealed partial class Media {
                     var match=Candidates(paired,phone,saved);
                     var automatic=Candidates(paired,phone,"");
                     bool conflict=Conflict(saved,automatic.Length==1?automatic[0].Id:"","");
-                    linkStats="matches="+match.Length+" saved="+(saved!="")+" automatic="+automatic.Length+" conflict="+conflict;
+                    linkStats="matches="+match.Length+" saved="+(saved!="")+" automatic="+automatic.Length+" conflict="+conflict+" link="+(link.Held?"held":"none");
                     if(!explicitRequest && conflict){
                         State("Saved phone differs");
                         detail="Check Select paired BLE phone";
@@ -189,6 +210,7 @@ sealed partial class Media {
                     if(revision!=bindingRevision)break;
                     if(match.Length==1){
                         var pick=match[0];
+                        await link.Hold(pick.Id,revision,token);
                         var connected=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected));
                         bool linked=connected.Any(p=>p.Id==pick.Id);
                         bool appleOnly=explicitRequest && findIPhone;
@@ -212,22 +234,26 @@ sealed partial class Media {
                                     // Exactly one discovery per session or deliberate selection.
                                     // Query only AMS on the manual iPhone path. No second request on failure.
                                     bool live=linked || signal!=null || device.ConnectionStatus==BluetoothConnectionStatus.Connected;
-                                    var result=appleOnly?
-                                        await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Uncached):
-                                        await device.GetGattServicesAsync(BluetoothCacheMode.Uncached);
+                                    var query=appleOnly?
+                                        device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Uncached).AsTask():
+                                        device.GetGattServicesAsync(BluetoothCacheMode.Uncached).AsTask();
+                                    int asked=revision;
+                                    var result=await Bounded(query,20000,()=>asked!=bindingRevision,DisposeServices,token);
                                     try{
                                         token.ThrowIfCancellationRequested();
                                         if(revision!=bindingRevision)break;
                                         discovery=result.Status.ToString();
                                         if(result.Status!=GattCommunicationStatus.Success){
+                                            missed=true;
                                             State(DiscoveryStatus(appleOnly,live,result.Status));
                                             detail="Service discovery: "+result.Status;
                                             Host.Log(detail);
                                             break;
                                         }
                                         var service=new[]{ams,Id(0x1849),Id(0x1848)}.Select(id=>result.Services.FirstOrDefault(x=>x.Uuid==id)).FirstOrDefault(x=>x!=null);
-                                        if(service==null){State(appleOnly?"No Apple service":"No AMS or MCS");break;}
-                                        if(!appleOnly && device.ConnectionStatus!=BluetoothConnectionStatus.Connected){State("BLE offline");break;}
+                                        if(service==null){missed=true;State(appleOnly?"No Apple service":"No AMS or MCS");break;}
+                                        if(!appleOnly && device.ConnectionStatus!=BluetoothConnectionStatus.Connected){dropped=true;State("BLE offline");break;}
+                                        detail="";
                                         try{
                                             await new Media().Service(service,device,token,revision,appleOnly);
                                         }catch(OperationCanceledException){throw;}
@@ -237,23 +263,36 @@ sealed partial class Media {
                                             Host.Log(detail);
                                             break;
                                         }
-                                        if(!token.IsCancellationRequested && revision==bindingRevision)State("Controls offline");
+                                        if(!token.IsCancellationRequested && revision==bindingRevision){dropped=true;State("Controls offline");}
                                         break;
-                                    }finally{if(result.Services!=null)foreach(var service in result.Services)service.Dispose();}
+                                    }finally{DisposeServices(result);}
                                 }
                             }
                         }
-                        State("BLE offline");
+                        State(link.Held?"Waiting for phone link":"BLE offline");
+                        if(link.Held)detail="Unlock the phone, or turn on iPhone remote";
                     }else State(paired.Length==0?"No paired BLE":"Select BLE phone");
                     explicitRequest=false;
                     await Task.Delay(2500,token);
                 }
             }catch(OperationCanceledException){return;}
-             catch(Exception e){Host.Log("Control discovery "+e.GetType().Name+" "+e.HResult.ToString("X8"));State("BLE unavailable");}
-            // On service error or link loss only a manual click can open it again.
+             catch(TimeoutException e){missed=true;discovery="timeout";Host.Log(e.Message);State(e.Message);}
+             catch(Exception e){missed=true;Host.Log("Control discovery "+e.GetType().Name+" "+e.HResult.ToString("X8"));State("BLE unavailable");}
+            bool again=revision==bindingRevision && (remoteWanted ||
+                (dropped || missed) && Resume(link.Held,dropped,explicitRequest,ref misses));
+            dropped=missed=false;
+            if(again){
+                explicitRequest=false;
+                for(int t=0;t<3000 && revision==bindingRevision;t+=250){
+                    try{await Task.Delay(250,token);}catch(OperationCanceledException){return;}
+                }
+                if(revision==bindingRevision)continue;
+            }
+            // Otherwise only a manual click can open it again.
             while(revision==bindingRevision)await Task.Delay(250,token);
             revision=bindingRevision;
             explicitRequest=true;
+            misses=0;
         }
     }
 }

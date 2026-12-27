@@ -1,0 +1,33 @@
+name: Telegram player bar
+on:
+  pull_request:
+    paths: ["src/telegram_*", "tests/telegram/**", ".github/workflows/telegram.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get Qt 6 (Telegram Desktop's toolkit)
+        shell: pwsh
+        run: |
+          python -m pip install aqtinstall==3.3.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --archives qtbase -O "$env:RUNNER_TEMP/qt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Read and move the player bar
+        shell: pwsh
+        run: |
+          $qt="$env:RUNNER_TEMP/qt/6.8.3/msvc2022_64"
+          cmake -S tests/telegram -B build/telegram -A x64 "-DCMAKE_PREFIX_PATH=$qt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/telegram --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH="$qt/bin;$env:PATH"
+          build/telegram/Release/telegram_ui_test.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

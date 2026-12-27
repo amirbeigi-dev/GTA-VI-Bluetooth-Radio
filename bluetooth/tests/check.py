@@ -31,3 +31,7 @@ assert 'out ulong position' in cs and 'PacketStats.Test();' in cs
 assert 'Compare-Audio.cmd' in read('.github/workflows/build.yml')
 assert 'position>expected' in cs and 'condition && gap' in cs
 print('PASS: compare launcher, report version and packaging')
+with tempfile.TemporaryDirectory() as tmp:
+    out=Path(tmp)/'test'
+    subprocess.run(['g++','-Wall','-Wextra','-Werror','-std=c++20','-O2',str(base/'tests/telegram/clock_test.cpp'),'-o',str(out)],check=True)
+    subprocess.run([str(out)],check=True)

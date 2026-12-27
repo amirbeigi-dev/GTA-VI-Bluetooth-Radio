@@ -17,7 +17,7 @@ constexpr float kSpotifyQuietVolume = 0.0005f;
 void spotcap_start(LogFn log);
 void spotcap_stop();
 // on: record the target app into the game feed now; gain: Custom's volume factor (0..1);
-// target: 1 = Spotify, 2 = Apple Music, 3 = TIDAL.
+// target: 1 = Spotify, 2 = Apple Music, 3 = TIDAL, 4 = any media app, 5 = Telegram.
 void spotcap_set(bool on, float gain, int target = 1);
 // The native station buffer the recording goes into (game_audio; 0 = Custom's).
 void spotcap_set_feed(int feed);

@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: [bluetooth/host/**, bluetooth/installer/**, src/menu*.inc, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
+  pull_request:
+    paths: [bluetooth/host/**, bluetooth/installer/**, src/menu*.inc, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
 permissions:
   contents: read
 jobs:
@@ -28,7 +30,7 @@ jobs:
         run: call bluetooth\tests\windows\test.cmd
       - name: Install, upgrade and restore Windows fixtures
         run: |
-          $exe='Bluetooth-Radio-Setup-0.6.2-alpha.1.exe'
+          $exe='Bluetooth-Radio-Setup-0.7.0-alpha.1.exe'
           New-Item build/kit -ItemType Directory | Out-Null
           Copy-Item package/plugins build/kit -Recurse
           Copy-Item build/mod/modules/Release/gta6-custom-radio.asi build/kit/plugins/Bluetooth-Radio.asi
@@ -72,7 +74,8 @@ jobs:
   publish:
     needs: [test, gestures, settings]
     if: >-
-      startsWith(github.event.head_commit.message, 'release(keys): 0.6.2-alpha.1')
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, 'release(keys): 0.7.0-alpha.1')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,10 +87,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create bt-v0.6.2-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.6.2-alpha.1 | Independent media keys and iPhone discovery' --notes 'Windows x64. One unsigned Setup EXE for new installations and upgrades from 0.2.x through 0.6.1. Close the game and VODKA including its tray icon, launch Setup and select vodka.exe. Keep the previous plugin enabled for upgrades. Missing VISE requires internet. Run Setup again to roll back.
+          gh release create bt-v0.7.0-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.7.0-alpha.1 | Telegram station' --notes 'Play Telegram Desktop music on the car radio in GTA VI. It works next to the Bluetooth station, which plays the sound of your phone.
 
-          In VODKA enable Mods → VISE → Plugins → Bluetooth-Radio.asi. Select the PC on the paired phone and tune to Bluetooth in the car.
+          **New: Telegram station.** Play a song in any chat in Telegram Desktop, then select Telegram on the radio wheel. You can play, pause, skip and seek from the game.
 
-          Start phone audio. In the Windows tray use Bluetooth Radio → Phone controls → Start media remote once. Keep the existing pairing. Check any new pairing prompt on both devices. The PC is discoverable until stopped or setup times out. Media keys now work independently of a pending Apple service check. The app stops waiting for that check after 20 seconds. If Saved phone differs appears, check Select paired BLE phone. Confirm your own phone only. No automatic reconnect. If buttons remain disabled after the 60-second setup window, use Copy control report.
+          **Install or update:** close the game and VODKA including its tray icon, run the Setup file below and select vodka.exe. Then turn on Mods → VISE → Plugins → Bluetooth-Radio.asi in VODKA. Your settings are kept. Run the same Setup again to undo. The file is not signed, so Windows may show a warning.
 
-          Test Pause and Next on the phone. With Bluetooth auto-pause enabled, a media key subscriber can receive a discrete Pause on exit. Automatic resume requires playback feedback. Phone and laptop hardware validation pending.'
+          **Known problems:** controlling the music of the phone from the game (next, previous, pause on leaving the car) did not work on the tested iPhone. Change songs on the phone itself. Music may keep playing after you leave the car.
+
+          **Credits:** based on [GTA6 Custom Radio](https://github.com/kunaiss/GTA-6-Custom-Radio-Station) by kunaiss, which is built on [GTA6-FM](https://github.com/mastersword64/GTA6-FM) by mastersword64 and runs on [VISE](https://github.com/letilav0/VISE) by letilav0. The [README](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio#readme) lists everyone.'
