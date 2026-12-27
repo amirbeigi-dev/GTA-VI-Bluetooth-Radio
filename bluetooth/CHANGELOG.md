@@ -3,7 +3,8 @@
 - Add a Telegram station to the radio wheel when Telegram Desktop is installed. Next, previous, play, pause and song info use Windows media controls. Its sound is captured and played through the game like Spotify's.
 - Show Telegram's song position and seek by reading and clicking the player bar in its window. The mouse and window focus stay untouched.
 - Ignore seeking on other players that report no song length. It skipped to the next song before.
-- Hardware validation pending.
+- The station played correctly in the game with Telegram Desktop. Controlling the phone's music from the game did not work on the tested iPhone and stays experimental.
+- New README and credits.
 
 # 0.6.4-alpha.1 • iPhone remote
 
