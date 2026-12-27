@@ -93,7 +93,8 @@ std::vector<ComPtr<IUIAutomationElement>> find_type(IUIAutomation* uia, IUIAutom
 }
 
 // The player bar: the slider whose parent also shows this song's name and a time. Telegram has other sliders (its
-// volume, playback speed, videos), and names the bar's in its own language or not at all.
+// volume, playback speed, videos), and names the bar's in its own language or not at all. A wider parent shows the
+// same texts, so the one with the least in it is the bar.
 bool find_bar(IUIAutomation* uia, const std::wstring& title, Bar& bar)
 {
     ComPtr<IUIAutomationTreeWalker> walker;
@@ -102,12 +103,16 @@ bool find_bar(IUIAutomation* uia, const std::wstring& title, Bar& bar)
         ComPtr<IUIAutomationElement> root;
         if (g_quit) return false;
         if (FAILED(uia->ElementFromHandle(w, &root)) || !root) continue;
+        size_t least = 0;
         for (auto& slider : find_type(uia, root.Get(), UIA_SliderControlTypeId)) {
             ComPtr<IUIAutomationElement> parent, time;
             if (g_quit) return false;
             if (FAILED(walker->GetParentElement(slider.Get(), &parent)) || !parent) continue;
             bool named = false;
-            for (auto& text : find_type(uia, parent.Get(), UIA_TextControlTypeId)) {
+            const auto texts = find_type(uia, parent.Get(), UIA_TextControlTypeId);
+            const size_t size = texts.size() + find_type(uia, parent.Get(), UIA_SliderControlTypeId).size();
+            if (least && size >= least) continue;
+            for (auto& text : texts) {
                 const std::wstring s = name_of(text.Get());
                 if (!time && (telegram_time(s) >= 0 || telegram_percent(s) >= 0)) time = text;
                 else if (s.find(title) != std::wstring::npos) named = true;
@@ -115,8 +120,9 @@ bool find_bar(IUIAutomation* uia, const std::wstring& title, Bar& bar)
             ComPtr<IUIAutomationValuePattern> value;
             if (!time || !named || FAILED(slider->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value))) || !value) continue;
             bar = {w, root, slider, time, value};
-            return true;
+            least = size;
         }
+        if (least) return true;
     }
     return false;
 }
