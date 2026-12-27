@@ -892,6 +892,7 @@ Config parse_config(const std::string& text)
         else if (k == "PLACE_KEEP") c.place_keep = v;
         else if (k == "CLUB_LIGHTS") c.club_lights = atoi(v.c_str()) != 0;
         else if (k == "SPEECH_HOLD_MS") c.speech_hold_ms = std::clamp(atoi(v.c_str()), 0, 10000);
+        else if (k == "TELEGRAM") c.telegram = atoi(v.c_str()) != 0;
         if (k == "CONTROLS_PRESET") preset = fm::menu::controls_preset(v);
         else if (k == "MODE") {
             c.radio_off_mode = upper(v) == "RADIO_OFF";
@@ -942,7 +943,6 @@ Config parse_config(const std::string& text)
         else if (k == "APPLE_MUSIC_LAUNCH") c.apple_music_launch = atoi(v.c_str()) != 0;
         else if (k == "TIDAL") c.tidal = atoi(v.c_str()) != 0;
         else if (k == "TIDAL_LAUNCH") c.tidal_launch = atoi(v.c_str()) != 0;
-        else if (k == "TELEGRAM") c.telegram = atoi(v.c_str()) != 0;
         else if (k == "MEDIA_APP") c.media_app = atoi(v.c_str()) != 0;
         else if (k == "DOUBLE_TAP_CUSTOM") c.double_tap_custom = atoi(v.c_str()) != 0;
         else if (k == "DOUBLE_TAP_STATION") c.double_tap_station = v;

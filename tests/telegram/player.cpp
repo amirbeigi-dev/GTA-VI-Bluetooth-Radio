@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QMouseEvent>
 #include <QTimer>
+#include <QWidget>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 
