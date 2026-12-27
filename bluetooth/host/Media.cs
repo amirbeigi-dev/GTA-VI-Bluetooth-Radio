@@ -68,6 +68,27 @@ sealed partial class Media {
     }
     readonly SemaphoreSlim attributes=new SemaphoreSlim(1,1);
     readonly int[] notifications=new int[4];
+    int playbackUpdates;
+    // Some players only notify on changes. Seed an already playing track
+    // once, without overwriting a newer notification with an older read.
+    void SeedPlayer(int before,byte[] value){
+        lock(this)if(playbackUpdates==before && value.Length>0)
+            Apple(new byte[]{0,1,0}.Concat(value).ToArray());
+    }
+    async Task ReadPlayer(GattCharacteristic attr,int rev,CancellationToken token){
+        if(attr==null || token.IsCancellationRequested || rev!=bindingRevision)return;
+        await attributes.WaitAsync(token);
+        try{
+            int before;
+            lock(this){if(playbackUpdates!=0)return;before=playbackUpdates;}
+            await Write(attr,0,1);
+            if(token.IsCancellationRequested || rev!=bindingRevision)return;
+            var read=await attr.ReadValueAsync(BluetoothCacheMode.Uncached);
+            if(read.Status==GattCommunicationStatus.Success && !token.IsCancellationRequested && rev==bindingRevision)
+                SeedPlayer(before,Bytes(read.Value));
+        }catch(Exception){Host.Log("AMS playback snapshot unavailable");}
+        finally{attributes.Release();}
+    }
     async Task UpdateApple(GattCharacteristic attribute,byte[] b,CancellationToken token) {
         Apple(b);
         if(b.Length<3 || b[0]!=2 || b[1]>=4)return;
@@ -94,7 +115,7 @@ sealed partial class Media {
             }
             if(b[0]==0 && b[1]==1) {
                 var parts=value.Split(',');
-                if(parts.Length==3){playing=parts[0]=="1";paused=parts[0]=="0";position=Ms(parts[2]);elapsed.Restart();}
+                if(parts.Length==3){++playbackUpdates;playing=parts[0]=="1";paused=parts[0]=="0";position=Ms(parts[2]);elapsed.Restart();}
             }
         }
     }
@@ -200,6 +221,7 @@ sealed partial class Media {
                     await Listen(data,b=>{var pending=UpdateApple(full,b,ct);});
                     await Write(data,0,1);
                     full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
+                    await ReadPlayer(full,revision,ct);
                     await Write(data,2,0,2,3);
                 }
             }catch(Exception){Host.Log("AMS metadata unavailable, retaining manual controls");}
@@ -244,20 +266,27 @@ sealed partial class Media {
                 Host.Log(kind+" active, mask "+mask);
                 var covers=Task.Run(()=>Covers(ct));
                 var follow=new Follow();
-                while(!ct.IsCancellationRequested && revision==bindingRevision && device.ConnectionStatus==BluetoothConnectionStatus.Connected) {
+                while(!ct.IsCancellationRequested && revision==bindingRevision && (cmd==null || device.ConnectionStatus==BluetoothConnectionStatus.Connected)) {
                     if(keys!=null){
                         keyReady=keys.Ready;
+                        advert=keys.Advertising;
                         if(!keyReady && cmd==null)break;
                         kind=cmd==null?"Media keys":keyReady?"Keys + AMS":"AMS";
                     }
                     int ix=Array.FindIndex(events,e=>e.WaitOne(0));
-                    bool manual=ix>=0;
+                    bool manual=ix>=0, pauseOnly=false;
                     if(manual)follow.Cancel();
-                    else lock(this)ix=signals.Poll(follow,playing,paused,mask,song);
+                    else lock(this){
+                        pauseOnly=keyReady && !playing && !paused;
+                        ix=signals.Poll(follow,playing,paused,mask,song,pauseOnly);
+                        game=signals.Status;
+                    }
                     if(ix>=0 && !ct.IsCancellationRequested && revision==bindingRevision){
                         int seconds=ix==5?Seconds(plus):ix==6?Seconds(minus):0;
                         try{
-                            if(RouteKey(keyReady,!manual,ix)){
+                            bool supported;
+                            lock(this)supported=cmd!=null && (ix==7?(mask&3)!=0:(mask&(1<<ix))!=0);
+                            if(RouteKey(keyReady && (pauseOnly || !supported),!manual,ix)){
                                 await keys.SendKey(ix,ct);
                                 detail=names[ix]+" key sent";
                                 Host.Log(detail);
@@ -356,6 +385,12 @@ sealed partial class Media {
         TestPhoneSelection();
         HandsetRemote.Test().GetAwaiter().GetResult();
         Follow.Test();
+        var seed=new Media();
+        seed.SeedPlayer(0,Encoding.UTF8.GetBytes("1,1.0,33.5"));
+        if(!seed.playing || seed.position!=33500)throw new Exception("Initial AMS read");
+        seed.Apple(new byte[]{0,1,0,48,44,48,44,49});
+        seed.SeedPlayer(0,Encoding.UTF8.GetBytes("1,1,33"));
+        if(!seed.paused || seed.playing)throw new Exception("Stale AMS snapshot");
         var remoteTest=new Media();
         remoteTest.Commands(new byte[]{2,3,4,9,10});
         if(remoteTest.mask!=111 || !remoteTest.toggle || remoteTest.direct[1])throw new Exception("Toggle-only AMS");

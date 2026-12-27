@@ -1,3 +1,9 @@
+# 0.6.1-alpha.1 • Phone controls and exit pause
+
+- Keep the remote active during one explicit, uncached Apple service query. Match saved BLE identities, Windows device containers or a unique name. Check incoming paired subscribers independently of the client connection state.
+- Seed playback state for music already playing. A new playback notification wins over a stale read. With only media keys, issue a discrete Pause once on leaving a live station and require manual resume.
+- Update open tray controls, hide conflicting connection commands and add a copyable report without device or track identifiers. No audio reconnect. Physical iPhone validation pending.
+
 # 0.6.0-alpha.1 • Bluetooth media remote
 
 - Opt in to encrypted BLE Consumer Control keys or a separate Apple media invitation on Windows adapters with peripheral support.

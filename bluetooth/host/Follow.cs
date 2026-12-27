@@ -42,7 +42,22 @@ sealed class Follow {
         return None;
     }
 
+    // Without playback feedback, use the dedicated Pause usage on exit only.
+    // A successful HID write does not mean that a player actually paused.
+    internal int StepKeys(long now,bool enabled,bool audible,bool streaming){
+        int action=Step(now,enabled,audible,streaming,false,2,0);
+        if(action!=Pause)return None;
+        Cancel();
+        return Pause;
+    }
     internal static void Test(){
+        var h=new Follow();
+        if(h.StepKeys(0,true,false,true)!=None || h.StepKeys(10,true,true,true)!=None ||
+           h.StepKeys(100,true,false,true)!=None || h.StepKeys(350,true,false,true)!=Pause ||
+           h.StepKeys(700,true,false,true)!=None || h.StepKeys(900,true,true,true)!=None ||
+           h.StepKeys(1000,false,false,true)!=None || h.StepKeys(1600,true,false,true)!=None ||
+           h.StepKeys(1700,true,true,false)!=None || h.StepKeys(2100,true,false,false)!=None)
+            throw new Exception("HID exit pause once, no blind resume");
         var f=new Follow();
         Action<long,bool,bool,int> check=(time,car,playing,want)=>{
             if(f.Step(time,true,car,playing,!playing,3,1)!=want)throw new Exception("Transport at "+time);
@@ -78,12 +93,15 @@ sealed class GameSignals : IDisposable {
             beat=EventWaitHandle.OpenExisting(@"Local\GTAVI.Bluetooth.Beat."+pid);
         }catch(WaitHandleCannotBeOpenedException){}catch(UnauthorizedAccessException){}
     }
-    internal int Poll(Follow f,bool playing,bool paused,int mask,int song){
+    internal string Status="game signals missing";
+    internal int Poll(Follow f,bool playing,bool paused,int mask,int song,bool pauseOnly){
         if(beat==null)return Follow.None;
         long now=clock.ElapsedMilliseconds;
         if(beat.WaitOne(0))last=now;
         // Menus can suspend script ticks entirely.
-        return f.Step(now,enabled.WaitOne(0),now-last<1500 && audible.WaitOne(0),playing,paused,mask,song);
+        bool on=enabled.WaitOne(0),listening=now-last<1500 && audible.WaitOne(0);
+        Status=!on?"auto pause off":listening?"radio audible":"radio inactive";
+        return pauseOnly?f.StepKeys(now,on,listening,Host.Live):f.Step(now,on,listening,playing,paused,mask,song);
     }
     public void Dispose(){beat?.Dispose();audible?.Dispose();enabled?.Dispose();}
 }

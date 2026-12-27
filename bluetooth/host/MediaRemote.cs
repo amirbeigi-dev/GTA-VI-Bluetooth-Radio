@@ -31,6 +31,14 @@ sealed partial class Media {
         internal bool Ready {
             get {return report!=null && Peer!=null && Recipient()!=null;}
         }
+        internal string[] Subscribers(){
+            try{
+                return report==null?new string[0]:report.SubscribedClients
+                    .Where(c=>c.Session.SessionStatus==GattSessionStatus.Active)
+                    .Select(c=>c.Session.DeviceId.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            }catch(Exception){return new string[0];}
+        }
+        internal string Advertising=>provider.AdvertisementStatus.ToString();
         GattSubscribedClient Recipient(){
             try {
                 return report.SubscribedClients.FirstOrDefault(c=>
@@ -74,10 +82,14 @@ sealed partial class Media {
             control=await Field(0x2A4C,GattCharacteristicProperties.WriteWithoutResponse);
             control.WriteRequested+=OnControl;
             report=await Field(0x2A4D,GattCharacteristicProperties.Read|GattCharacteristicProperties.Notify,0);
+            report.SubscribedClientsChanged+=OnClients;
             var descriptor=await report.CreateDescriptorAsync(Id(0x2908),new GattLocalDescriptorParameters{
                 StaticValue=Buffer(1,1),ReadProtectionLevel=GattProtectionLevel.EncryptionRequired
             });
             if(descriptor.Error!=BluetoothError.Success)throw new IOException("HID report "+descriptor.Error);
+        }
+        static void OnClients(GattLocalCharacteristic sender,object args){
+            Host.Log("Media subscriptions changed");
         }
         internal void Start(){
             provider.StartAdvertising(new GattServiceProviderAdvertisingParameters{IsConnectable=true,IsDiscoverable=true});
@@ -86,6 +98,7 @@ sealed partial class Media {
         internal bool Failed=>provider.AdvertisementStatus==GattServiceProviderAdvertisementStatus.Aborted;
         public void Dispose(){
             try{if(started)provider.StopAdvertising();}catch(Exception){Host.Log("BLE advertising ended");}
+            if(report!=null)report.SubscribedClientsChanged-=OnClients;
             if(control!=null)control.WriteRequested-=OnControl;
             started=false;
         }
@@ -125,14 +138,44 @@ sealed partial class Media {
                 catch(OperationCanceledException){}
                 if(last!=0)throw new Exception("Stuck remote key");
             }
-            if(RouteKey(true,true,0) || RouteKey(true,false,4) || !RouteKey(true,false,7) || RouteKey(false,false,2))
+            var request=new OneAttempt();
+            if(request.Take(0) || request.Take(2) || !request.Take(1) || request.Take(1))
+                throw new Exception("One manual discovery per remote");
+            if(!RouteKey(true,true,1) || RouteKey(true,true,7) || RouteKey(true,true,0) || RouteKey(true,false,4) || !RouteKey(true,false,7) || RouteKey(false,false,2))
                 throw new Exception("Remote route");
         }
     }
 
-    // Manual presses go to a single target. Automatic actions always require
-    // phone playback feedback and stay on the existing AMS/MCS transport.
-    static bool RouteKey(bool ready,bool automatic,int ix)=>ready && !automatic && ix!=4;
+    // HID has a discrete Pause key. Never send an automatic toggle or Play.
+    static bool RouteKey(bool ready,bool automatic,int ix)=>ready && (automatic?ix==Follow.Pause:ix!=4);
+    sealed class OneAttempt {
+        bool used;
+        internal bool Take(int count){
+            if(used || count!=1)return false;
+            used=true;
+            return true;
+        }
+    }
+
+    // An incoming subscriber can precede the Windows paired-device snapshot.
+    static async Task<DeviceInformation[]> RemoteList(string[] clients,System.Collections.Generic.Dictionary<string,DeviceInformation> resolved,int rev,CancellationToken ct){
+        var list=(await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true),IdentityProperties)).ToList();
+        foreach(string id in clients){
+            if(list.Any(p=>Matches(id,p.Id,true)))continue;
+            DeviceInformation known;
+            if(resolved.TryGetValue(id,out known)){
+                if(known!=null)list.Add(known);
+                continue;
+            }
+            resolved[id]=null;
+            try{
+                using(var device=await OpenOnTray(id,null,rev,ct)){
+                    if(device!=null)list.Add(resolved[id]=device.DeviceInformation);
+                }
+            }catch(Exception){Host.Log("Subscriber identity unavailable");}
+        }
+        return list.ToArray();
+    }
     static async Task Invite(DeviceInformation phone,CancellationToken token,int rev,bool keys){
         using(var remoteKeys=new HandsetRemote()){
             State("Preparing remote");
@@ -140,66 +183,81 @@ sealed partial class Media {
             token.ThrowIfCancellationRequested();
             if(rev!=bindingRevision)return;
             remoteKeys.Start();
-            State("Pair on phone");
-            detail="On the phone open Bluetooth and select this PC";
+            State("Checking paired phones");
             var time=Stopwatch.StartNew();
-            string saved=Saved(phone);
+            var attempt=new OneAttempt();
+            var resolved=new System.Collections.Generic.Dictionary<string,DeviceInformation>(StringComparer.OrdinalIgnoreCase);
             while(rev==bindingRevision && time.ElapsedMilliseconds<60000){
                 token.ThrowIfCancellationRequested();
-                var list=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
-                paired=list.Where(p=>!String.IsNullOrWhiteSpace(p.Name)).ToArray();
-                var candidates=list.Where(p=>saved==""?SameName(p.Name,phone.Name):p.Id==saved).ToArray();
-                if(candidates.Length==1){
-                    var selected=candidates[0].Id;
-                    remoteKeys.Peer=selected;
-                    var connected=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected));
-                    bool active=connected.Any(p=>Matches(selected,p.Id,true));
-                    if(remoteKeys.Ready || (active && (!keys || time.ElapsedMilliseconds>4000))){
-                        using(var device=await OpenOnTray(selected,null,rev,token)){
-                            token.ThrowIfCancellationRequested();
-                            if(rev!=bindingRevision)return;
-                            if(device==null || device.ConnectionStatus!=BluetoothConnectionStatus.Connected){
-                                State("Remote offline");return;
-                            }
-                            detail="";
-                            State("Reading phone controls");
-                            GattDeviceServicesResult result=null;
-                            try{
-                                // One targeted query once the handset has initiated a link.
-                                try{result=await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Uncached);}
-                                catch(Exception ex){Host.Log("Incoming AMS "+ex.HResult.ToString("X8"));}
+                advert=remoteKeys.Advertising;
+                var subscribers=remoteKeys.Subscribers();
+                var list=await RemoteList(subscribers,resolved,rev,token);
+                token.ThrowIfCancellationRequested();
+                if(rev!=bindingRevision)return;
+                paired=list;
+                var saved=Saved(phone);
+                var candidates=Candidates(list,phone,saved);
+                linkStats="matches="+candidates.Length+" saved="+(saved!="")+" subscribers="+subscribers.Length;
+                if(remoteKeys.Peer==null){
+                    if(candidates.Length!=1){
+                        State(list.Length==0?"No paired BLE":candidates.Length==0?"No matching BLE phone":"Multiple BLE matches");
+                        detail=list.Length==0?"Check phone Bluetooth for a new pairing request":"Use Select paired BLE phone";
+                    }else if(time.ElapsedMilliseconds>=1000 && attempt.Take(candidates.Length)){
+                        remoteKeys.Peer=candidates[0].Id;
+                        State("Checking iPhone service");
+                        discovery="pending";
+                        detail="One request while advertising";
+                        try{
+                            using(var device=await OpenOnTray(remoteKeys.Peer,null,rev,token)){
                                 token.ThrowIfCancellationRequested();
                                 if(rev!=bindingRevision)return;
-                                var service=result!=null && result.Status==GattCommunicationStatus.Success?
-                                    result.Services.FirstOrDefault(x=>x.Uuid==ams):null;
-                                if(service!=null){
+                                if(device==null)discovery="access denied";
+                                else{
+                                    var result=await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Uncached);
                                     try{
-                                        await new Media().Service(service,device,token,rev,true,remoteKeys);
-                                        State("Remote ended");return;
-                                    }catch(OperationCanceledException){throw;}
-                                     catch(Exception ex){Host.Log("Incoming AMS unavailable "+ex.HResult.ToString("X8"));}
+                                        token.ThrowIfCancellationRequested();
+                                        if(rev!=bindingRevision)return;
+                                        discovery=result.Status.ToString();
+                                        var service=result.Status==GattCommunicationStatus.Success?
+                                            result.Services.FirstOrDefault(x=>x.Uuid==ams):null;
+                                        if(service!=null){
+                                            discovery="AMS found";
+                                            detail="";
+                                            await new Media().Service(service,device,token,rev,true,remoteKeys);
+                                            if(rev==bindingRevision)State("Remote ended");
+                                            return;
+                                        }
+                                        if(result.Status==GattCommunicationStatus.Success)discovery="no Apple service";
+                                    }finally{if(result.Services!=null)foreach(var svc in result.Services)svc.Dispose();}
                                 }
-                                if(!keys){State("No Apple service");return;}
-                                while(!remoteKeys.Ready && rev==bindingRevision && time.ElapsedMilliseconds<60000 &&
-                                      device.ConnectionStatus==BluetoothConnectionStatus.Connected){
-                                    State("Waiting for media keys");
-                                    await Task.Delay(250,token);
-                                }
-                                if(remoteKeys.Ready && rev==bindingRevision){
-                                    await new Media().Drive(null,true,device,token,rev,remoteKeys);
-                                    State("Remote ended");return;
-                                }
-                                State("No key subscription");return;
-                            }finally{
-                                if(result!=null && result.Services!=null)foreach(var svc in result.Services)svc.Dispose();
                             }
-                        }
+                        }catch(OperationCanceledException){throw;}
+                         catch(Exception ex){discovery="failed 0x"+ex.HResult.ToString("X8");}
+                        if(rev!=bindingRevision)return;
+                        Host.Log("Remote AMS "+discovery);
+                        if(!keys){State("AMS "+discovery);detail="No active Apple service";return;}
                     }
-                }else if(candidates.Length>1 || saved!="" && candidates.Length==0)State("Select BLE phone");
-                if(remoteKeys.Failed && time.ElapsedMilliseconds>3000){State("Advertising stopped");return;}
+                }
+                if(remoteKeys.Peer!=null){
+                    if(remoteKeys.Ready && list.Any(p=>Matches(remoteKeys.Peer,p.Id,true))){
+                        detail="Media keys available | AMS "+discovery;
+                        await new Media().Drive(null,true,null,token,rev,remoteKeys);
+                        if(rev==bindingRevision)State("Remote ended");
+                        return;
+                    }
+                    State(subscribers.Length==0?"Waiting for media keys":"Different subscriber");
+                    detail="AMS "+discovery+" | "+subscribers.Length+" key subscribers";
+                }
+                if(remoteKeys.Failed && time.ElapsedMilliseconds>3000){
+                    State("Advertising stopped");detail="AMS "+discovery;return;
+                }
                 await Task.Delay(550,token);
             }
-            if(rev==bindingRevision){State("Remote timed out");detail="Check paired BLE phone or try Invite iPhone";}
+            if(rev==bindingRevision){
+                State(remoteKeys.Peer==null?"No BLE match":"No key subscription");
+                detail="AMS "+discovery+" | "+linkStats;
+                Host.Log(detail);
+            }
         }
     }
 }

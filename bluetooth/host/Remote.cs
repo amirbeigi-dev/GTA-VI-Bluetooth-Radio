@@ -21,8 +21,9 @@ sealed partial class Media {
     }
     static void SelectDevice(DeviceInformation phone,string id) {
         try {
-            File.WriteAllLines(BindingFile,new[]{phone.Id,id});
-            Request();
+            lock(IdentityProperties)File.WriteAllLines(BindingFile,new[]{phone.Id,id});
+            if(!offering)Request();
+            else detail="Selection saved for remote";
         }catch(Exception){State("Cannot save selection");}
     }
     static volatile bool findIPhone;
@@ -33,6 +34,7 @@ sealed partial class Media {
         requested=mode;
         findIPhone=iphone;
         detail="";
+        discovery="idle";game="waiting";
         State("Checking controls");
         Interlocked.Increment(ref bindingRevision);
     }
@@ -41,47 +43,97 @@ sealed partial class Media {
         String.Equals(Name(a),Name(b),StringComparison.OrdinalIgnoreCase);
     static string Saved(DeviceInformation phone) {
         if(!File.Exists(BindingFile))return "";
-        var b=File.ReadAllLines(BindingFile);
+        string[] b;
+        lock(IdentityProperties)b=File.ReadAllLines(BindingFile);
         return b.Length==2 && b[0]==phone.Id?b[1]:"";
     }
-    internal static void AddDeviceMenu(ContextMenuStrip menu,DeviceInformation phone) {
-        var controls=new ToolStripMenuItem("Phone controls");
+    internal static readonly string[] IdentityProperties={"System.Devices.ContainerId"};
+    static Guid Container(DeviceInformation device){
+        object value;
+        return device.Properties.TryGetValue(IdentityProperties[0],out value) && value is Guid?(Guid)value:Guid.Empty;
+    }
+    static DeviceInformation[] Candidates(DeviceInformation[] list,DeviceInformation phone,string saved){
+        if(saved!="")return list.Where(p=>Matches(saved,p.Id,true)).ToArray();
+        var id=Container(phone);
+        if(id!=Guid.Empty){
+            var group=list.Where(p=>Container(p)==id).ToArray();
+            if(group.Length!=0)return group;
+        }
+        return list.Where(p=>SameName(p.Name,phone.Name)).ToArray();
+    }
+    static volatile string linkStats="",discovery="idle",advert="off",game="waiting";
+    static string Report(){
         var m=current;
-        int caps;
-        lock(m)caps=m.Capabilities;
-        controls.DropDownItems.Add(m.kind=="Audio only"?reason:m.kind+" | "+(m.playing?"Playing":m.paused?"Paused":"State unknown")).Enabled=false;
-        if(detail!="")controls.DropDownItems.Add(detail).Enabled=false;
-        if(offering){
-            controls.DropDownItems.Add("Stop media remote",null,(s,e)=>Request(false,Mode.Stop));
-        }else{
-            controls.DropDownItems.Add("Start media remote",null,(s,e)=>Request(false,Mode.Keys));
-            controls.DropDownItems.Add("Invite iPhone (AMS only)",null,(s,e)=>Request(false,Mode.Invite));
-        }
-        var iphone=controls.DropDownItems.Add("Find iPhone once",null,(s,e)=>Request(true));
-        iphone.Enabled=m.kind=="Audio only" && reason!="Scanning iPhone" && reason!="Checking controls";
-        controls.DropDownItems.Add("Connect controls once",null,(s,e)=>Request());
+        var summary=Summary;
+        lock(m)return "BT Radio 0.6.1-alpha.1 | audio live="+Host.Live+" | "+summary+
+            Environment.NewLine+"paired="+paired.Length+" "+linkStats+" | last advert="+advert+" keys="+m.keyReady+
+            Environment.NewLine+"discovery="+discovery+" | capabilities="+m.Capabilities+
+            " playing="+m.playing+" paused="+m.paused+" | "+game;
+    }
+    internal static Action AddDeviceMenu(ContextMenuStrip menu,DeviceInformation phone,Func<bool> active) {
+        var controls=new ToolStripMenuItem("Phone controls");
+        var header=controls.DropDownItems.Add("Status");
+        var info=controls.DropDownItems.Add("Details");
+        header.Enabled=info.Enabled=false;
+        var start=controls.DropDownItems.Add("Start media remote",null,(s,e)=>{if(active() && !offering)Request(false,Mode.Keys);});
+        var invite=controls.DropDownItems.Add("Invite iPhone (AMS only)",null,(s,e)=>{if(active() && !offering)Request(false,Mode.Invite);});
+        var stop=controls.DropDownItems.Add("Stop media remote",null,(s,e)=>{if(active() && offering)Request(false,Mode.Stop);});
+        var iphone=controls.DropDownItems.Add("Find iPhone once",null,(s,e)=>{if(active() && !offering)Request(true);});
+        var connect=controls.DropDownItems.Add("Connect controls once",null,(s,e)=>{if(active() && !offering)Request();});
+        controls.DropDownItems.Add("Copy control report",null,(s,e)=>{
+            try{Clipboard.SetText(Report());detail="Control report copied";}
+            catch(Exception){detail="Clipboard unavailable";}
+        });
         var choose=new ToolStripMenuItem("Select paired BLE phone");
-        choose.DropDownItems.Add("Match by phone name",null,(s,e)=>SelectDevice(phone,""));
-        int i=0;
-        foreach(var p in paired) {
-            string tag=p.Id.Length>5?p.Id.Substring(p.Id.Length-5):(++i).ToString();
-            choose.DropDownItems.Add(p.Name+" ("+tag+")",null,(s,e)=>SelectDevice(phone,p.Id));
-        }
+        choose.DropDownOpening+=(sender,args)=>{
+            choose.DropDownItems.Clear();
+            choose.DropDownItems.Add("Match automatically",null,(s,e)=>{if(active())SelectDevice(phone,"");});
+            int i=0;
+            foreach(var p in paired) {
+                string tag=p.Id.Length>5?p.Id.Substring(p.Id.Length-5):(++i).ToString();
+                choose.DropDownItems.Add((String.IsNullOrWhiteSpace(p.Name)?"Unnamed":p.Name)+" ("+tag+")",null,
+                    (s,e)=>{if(active())SelectDevice(phone,p.Id);});
+            }
+        };
+        choose.DropDownItems.Add("Match automatically");
         controls.DropDownItems.Add(choose);
         controls.DropDownItems.Add("Windows Bluetooth settings",null,(s,e)=>{
             try{Process.Start(new ProcessStartInfo("ms-settings:bluetooth"){UseShellExecute=true});}catch(Exception){Host.Log("Settings unavailable");}
         });
         controls.DropDownItems.Add(new ToolStripSeparator());
+        var buttons=new ToolStripItem[names.Length];
         for(int k=0;k<names.Length;k++){
             int ix=k;
             var item=controls.DropDownItems.Add(names[ix],null,(s,e)=>{
-                if(current!=m)return;
+                if(!active())return;
+                var m=current;
+                lock(m)if((m.Capabilities&(1<<ix))==0)return;
                 try{using(var ev=EventWaitHandle.OpenExisting(EventName(ix)))ev.Set();}
                 catch(Exception){Host.Log("Controls not ready");}
             });
-            item.Enabled=(caps&(1<<ix))!=0;
+            buttons[ix]=item;
         }
+        Action refresh=()=>{
+            bool online=active();
+            var m=current;
+            int caps;
+            lock(m){
+                caps=online?m.Capabilities:0;
+                header.Text=!online?"Audio disconnected":m.kind=="Audio only"?reason:
+                    m.kind+" | "+(m.playing?"Playing":m.paused?"Paused":"State unknown");
+            }
+            info.Text=detail.Length>0?detail:"Audio and controls use separate Bluetooth links";
+            bool busy=offering || reason=="Checking controls" || reason=="Scanning iPhone";
+            start.Visible=invite.Visible=iphone.Visible=connect.Visible=!offering;
+            stop.Visible=offering;
+            start.Enabled=invite.Enabled=connect.Enabled=online && !busy;
+            iphone.Enabled=online && !busy && m.kind=="Audio only";
+            choose.Enabled=online && (!offering || (discovery=="idle" && m.kind=="Audio only"));
+            for(int i=0;i<buttons.Length;i++)buttons[i].Enabled=(caps&(1<<i))!=0;
+        };
         menu.Items.Add(controls);
+        refresh();
+        return refresh;
     }
     internal static string Summary {
         get{
@@ -98,6 +150,7 @@ sealed partial class Media {
         int revision=bindingRevision;
         bool explicitRequest=false;
         detail="";
+        linkStats="";discovery="idle";advert="off";game="waiting";
         State("Audio only");
         while(!token.IsCancellationRequested) {
             try{
@@ -106,7 +159,7 @@ sealed partial class Media {
                     if(explicitRequest && requested!=Mode.Standard){
                         var mode=requested;
                         if(mode==Mode.Stop){State("Remote off");break;}
-                        offering=true;
+                        discovery="idle";linkStats="";advert="starting";offering=true;
                         try{
                             await Invite(phone,token,revision,mode==Mode.Keys);
                         }catch(OperationCanceledException){throw;}
@@ -117,10 +170,11 @@ sealed partial class Media {
                         }finally{offering=false;}
                         break;
                     }
-                    var all=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
-                    paired=all.Where(p=>!String.IsNullOrWhiteSpace(p.Name)).ToArray();
+                    var all=await DeviceInformation.FindAllAsync(BluetoothLEDevice.GetDeviceSelectorFromPairingState(true),IdentityProperties);
+                    paired=all.ToArray();
                     string saved=Saved(phone);
-                    var match=all.Where(p=>saved==""?SameName(p.Name,phone.Name):p.Id==saved).ToArray();
+                    var match=Candidates(paired,phone,saved);
+                    linkStats="matches="+match.Length;
                     token.ThrowIfCancellationRequested();
                     if(revision!=bindingRevision)break;
                     if(match.Length==1){
@@ -149,11 +203,12 @@ sealed partial class Media {
                                     // Query only AMS on the manual iPhone path. No second request on failure.
                                     bool live=linked || signal!=null || device.ConnectionStatus==BluetoothConnectionStatus.Connected;
                                     var result=appleOnly?
-                                        await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Cached):
+                                        await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Uncached):
                                         await device.GetGattServicesAsync(BluetoothCacheMode.Uncached);
                                     try{
                                         token.ThrowIfCancellationRequested();
                                         if(revision!=bindingRevision)break;
+                                        discovery=result.Status.ToString();
                                         if(result.Status!=GattCommunicationStatus.Success){
                                             State(DiscoveryStatus(appleOnly,live,result.Status));
                                             detail="Service discovery: "+result.Status;

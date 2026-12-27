@@ -24,9 +24,10 @@ static class Host {
         return p==null?"Not connected":"Connected: "+p.Name;
     }
     static volatile DeviceInformation activePhone;
+    internal static bool Live=>status=="Live";
     static async Task RefreshPhones() {
         while(!stop) {
-            try {phones=(await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector())).ToArray();}
+            try {phones=(await DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector(),Media.IdentityProperties)).ToArray();}
             catch(Exception) {Log("Cannot refresh paired phones");}
             await Task.Delay(8000);
         }
@@ -152,7 +153,9 @@ static class Host {
                 tray.Icon=System.Drawing.SystemIcons.Information;
                 tray.ContextMenuStrip=menu;
                 tray.Visible=true;
+                Action refresh=null;
                 menu.Opening+=(s,e)=>{
+                    refresh=null;
                     menu.Items.Clear();
                     menu.Items.Add(status+" | "+Media.Summary).Enabled=false;
                     menu.Items.Add(DeviceStatus()).Enabled=false;
@@ -162,7 +165,8 @@ static class Host {
                         item.Click+=(a,b)=>{if(activePhone!=null && activePhone.Id==d.Id)return;choice=d.Id;Interlocked.Increment(ref revision);try{File.WriteAllText(Pref,choice);}catch(Exception){Log("Cannot save selection");}};
                         menu.Items.Add(item);
                     }
-                    if(activePhone!=null)Media.AddDeviceMenu(menu,activePhone);
+                    var selected=activePhone;
+                    if(selected!=null)refresh=Media.AddDeviceMenu(menu,selected,()=>activePhone==selected);
                     menu.Items.Add("Open diagnostics",null,(a,b)=>Process.Start("explorer.exe",home));
                     e.Cancel=false;
                 };
@@ -174,7 +178,13 @@ static class Host {
                 var info=Task.Run(()=>Media.Publish(DeviceStatus,end.Token));
                 timer.Interval=300;
                 timer.Tick+=(s,e)=>{
-                    tray.Text="Bluetooth Radio | "+status+" | "+Media.Label;
+                    var caption="Bluetooth Radio | "+status+" | "+Media.Summary;
+                    tray.Text=caption.Substring(0,Math.Min(63,caption.Length));
+                    if(menu.Visible && menu.Items.Count>1){
+                        menu.Items[0].Text=status+" | "+Media.Summary;
+                        menu.Items[1].Text=DeviceStatus();
+                        refresh?.Invoke();
+                    }
                     if(parent.HasExited || shutdown.WaitOne(0))Application.ExitThread();
                 };
                 timer.Start(); Application.Run();
