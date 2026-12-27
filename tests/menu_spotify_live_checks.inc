@@ -93,11 +93,25 @@ static int check_spotify_live(const fs::path &root) {
     REQUIRE(save("tidal","1","0").empty() && !g_cfg.tidal);
     REQUIRE(save("tidal","0","1").empty() && g_tidal_station==3 && g_cfg.tidal);
     REQUIRE(save("tidal","1","0").empty() && g_tidal_station==3 && g_engine.station_off(3));
+    // Telegram too.
+    REQUIRE(save("telegram","1","0").empty() && !g_cfg.telegram);
+    fm::set_app_installed_probe(apps_missing);
+    REQUIRE(save("telegram","0","1")=="Telegram is not installed, so its source stays hidden." && !g_cfg.telegram);
+    fm::set_app_installed_probe(apps_installed);
+    REQUIRE(save("telegram","0","1").empty() && g_telegram_station==4 && g_cfg.telegram);
+    REQUIRE(source_ids[4]=="telegram" && app_source(source_ids[4]) && g_engine.media_source(4));
+    REQUIRE(save("telegram","1","0").empty() && g_telegram_station==4 && g_engine.station_off(4));
+    {   // Its station.ini source finds the same app again after a restart.
+        ExtraStation tg;
+        tg.source = "telegram";
+        classify_station(tg);
+        REQUIRE(tg.src.media==5 && tg.streaming && source_key(tg.src)=="telegram");
+    }
     g_engine.stop();
     std::vector<fm::Station> crowded(fm::RadioEngine::kMaxLibraryStations,{L"Library","plex:x",true});
     crowded[0]={L"Local Music",""};
     g_engine.start(&logf,std::move(crowded),{},false,35,0);
-    g_has_local=true; g_spotify_station=-1; g_apple_station=-1; g_tidal_station=-1;
+    g_has_local=true; g_spotify_station=-1; g_apple_station=-1; g_tidal_station=-1; g_telegram_station=-1;
     REQUIRE(!can_add_nonlocal_source());
     REQUIRE(save("spotify","0","1").empty() && g_cfg.spotify);
     REQUIRE(g_spotify_station==fm::RadioEngine::kMaxLibraryStations && !can_add_nonlocal_source());
@@ -110,6 +124,7 @@ static int check_spotify_live(const fs::path &root) {
     g_tidal_station=-1; // the crowded engine replaced the earlier one
     // TIDAL has a slot of its own too, so a full library still leaves room for it.
     REQUIRE(save("tidal","0","1").empty() && g_cfg.tidal && g_tidal_station==fm::RadioEngine::kMaxLibraryStations+2);
+    REQUIRE(save("telegram","0","1").empty() && g_telegram_station==fm::RadioEngine::kMaxLibraryStations+3);
     fm::SpotifySelection selection;
     selection.preferences("app",false);
     auto a=selection.select(1);
@@ -122,6 +137,8 @@ static int check_spotify_live(const fs::path &root) {
     selection.apple_preferences("window",false);
     auto c=selection.select(2);
     REQUIRE(fm::SpotifySelection::target(c)==2 && fm::SpotifySelection::player(c)=="window" && !fm::SpotifySelection::launch(c));
-    std::cout << "PASS: Spotify, Apple Music and TIDAL toggles, stable slots, fallback, capacity, installed-app gating, and next-selection preferences (offline).\n";
+    auto d=selection.select(5);   // Telegram: its app only, and never opened by the mod
+    REQUIRE(fm::SpotifySelection::target(d)==5 && fm::SpotifySelection::player(d)=="app" && !fm::SpotifySelection::launch(d));
+    std::cout << "PASS: Spotify, Apple Music, TIDAL and Telegram toggles, stable slots, fallback, capacity, installed-app gating, and next-selection preferences (offline).\n";
     return 0;
 }

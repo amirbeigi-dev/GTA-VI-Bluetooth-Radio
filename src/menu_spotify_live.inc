@@ -1,4 +1,5 @@
-// Streaming sources that can be turned on and off live: Spotify (media 1), Apple Music (2), TIDAL (3), Media app (4).
+// Streaming sources that can be turned on and off live: Spotify (media 1), Apple Music (2), TIDAL (3), Media app (4),
+// Telegram (5).
 struct StreamingSource {
     const char *key;      // radio.ini key
     const char *label;    // shown to the player
@@ -11,6 +12,7 @@ static const StreamingSource kStreamingSources[] = {
     {"apple_music", "Apple Music", "apple", L"Apple Music", 2},
     {"tidal", "TIDAL", "tidal", L"TIDAL", 3},
     {"media_app", "Media app", "media", L"Media app", 4},
+    {"telegram", "Telegram", "telegram", L"Telegram", 5},
 };
 static const StreamingSource *streaming_source(const std::string &key) {
     for (const auto &s : kStreamingSources)
@@ -18,10 +20,12 @@ static const StreamingSource *streaming_source(const std::string &key) {
     return nullptr;
 }
 static int &streaming_station(int media) {
-    return media == 2 ? g_apple_station : media == 3 ? g_tidal_station : media == 4 ? g_media_station : g_spotify_station;
+    return media == 2 ? g_apple_station : media == 3 ? g_tidal_station : media == 4 ? g_media_station :
+           media == 5 ? g_telegram_station : g_spotify_station;
 }
 static bool streaming_enabled(int media) {
-    return media == 2 ? g_cfg.apple_music : media == 3 ? g_cfg.tidal : media == 4 ? g_cfg.media_app : g_cfg.spotify;
+    return media == 2 ? g_cfg.apple_music : media == 3 ? g_cfg.tidal : media == 4 ? g_cfg.media_app :
+           media == 5 ? g_cfg.telegram : g_cfg.spotify;
 }
 
 static std::string preflight_spotify_option(const std::string &key, const std::string &value) {
@@ -69,7 +73,7 @@ static void apply_spotify_option(const std::string &key) {
         g_has_local = g_engine.add_station({L"Local Music",""}) >= 0;
     if (station >= 0) source_ids[station] = src->id;
     g_engine.set_station_off(station, !enabled);
-    fm::spotify_set_available(g_cfg.spotify, g_cfg.apple_music, g_cfg.tidal);
+    fm::spotify_set_available(g_cfg.spotify, g_cfg.apple_music, g_cfg.tidal, g_cfg.telegram);
     fm::spotify_set_media_app(g_cfg.media_app);
     if (old != g_engine.station_index()) {
         remember_source();

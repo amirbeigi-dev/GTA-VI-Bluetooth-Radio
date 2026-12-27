@@ -57,7 +57,7 @@ enum : LONG { kCmdNext = 1, kCmdPrev = 2, kCmdShuffleOn = 3, kCmdShuffleOff = 4,
               kCmdRepeatOn = 100 };   // kCmdRepeatOn + n: repeat the song n more times (0 = until stopped)
 std::deque<LONG> g_cmds;
 std::atomic<SpotifyPlayback> g_playback{};
-const char* const kName[5] = {"", "Spotify", "Apple Music", "TIDAL", "media app"};
+const char* const kName[6] = {"", "Spotify", "Apple Music", "TIDAL", "media app", "Telegram"};
 std::atomic<int> g_seek_ms{0};
 
 #define L(...) do { if (g_log) g_log(__VA_ARGS__); } while (0)
@@ -84,14 +84,19 @@ bool is_spotify_app(const std::wstring& aumid)
     return a.find(L"spotify") != std::wstring::npos || a.find(L"spotifast") != std::wstring::npos;
 }
 bool is_tidal_app(const std::wstring& aumid) { return lower(aumid).find(L"tidal") != std::wstring::npos; }   // com.squirrel.TIDAL.TIDAL
-// Any media app (#113): a player that isn't one of the three with a source of their own.
+// Telegram Desktop names itself Telegram.TelegramDesktop (a portable copy adds an id of its own; the Store's
+// ends in .Store), or Telegram.exe.
+bool is_telegram_app(const std::wstring& aumid) { return lower(aumid).find(L"telegram") != std::wstring::npos; }
+// Any media app (#113): a player that isn't one of those with a source of their own.
 bool is_other_app(const std::wstring& aumid)
 {
-    return !aumid.empty() && !is_spotify_app(aumid) && !is_tidal_app(aumid) && !apple_is_app(aumid);
+    return !aumid.empty() && !is_spotify_app(aumid) && !is_tidal_app(aumid) && !is_telegram_app(aumid) &&
+           !apple_is_app(aumid);
 }
 bool is_app(int target, const std::wstring& aumid)
 {
     if (target == 4) return is_other_app(aumid);
+    if (target == 5) return is_telegram_app(aumid);
     return target == 1 ? is_spotify_app(aumid) : target == 3 ? is_tidal_app(aumid) : apple_is_app(aumid);
 }
 
@@ -112,6 +117,7 @@ std::vector<std::wstring> mixer_names(const std::wstring& aumid)
     const std::wstring a = lower(aumid);
     if (is_spotify_app(a)) return {L"spotify.exe", L"spotifast.exe"};
     if (is_tidal_app(a)) return {L"tidalplayer.exe", L"tidal.exe"};   // TIDAL renders its audio in TIDALPlayer.exe
+    if (is_telegram_app(a)) return {L"telegram.exe"};
     if (apple_is_app(a)) return apple_mixer_names();
     if (a.find(L"msedge") != std::wstring::npos) return {L"msedge.exe"};
     if (a.find(L"firefox") != std::wstring::npos || a.find(L"308046b0af4a39cb") != std::wstring::npos) return {L"firefox.exe"};
@@ -363,7 +369,7 @@ GlobalSystemMediaTransportControlsSession pick(GlobalSystemMediaTransportControl
         if (auto c = mgr.GetCurrentSession(); c && is_other_app(std::wstring{c.SourceAppUserModelId()})) return c;
         return first;
     }
-    if (target < 1 || target > 3) return app;
+    if (target < 1 || target > 5) return app;
     for (auto const& s : mgr.GetSessions()) {
         const std::wstring id{s.SourceAppUserModelId()};
         if (!app && is_app(target, id)) app = s;
@@ -423,7 +429,9 @@ void run_linux_bridge()
         c->game_beat = c->game_beat + 1;
         const auto request = g_playback.load();
         c->volume = request.volume;
-        c->activation = g_selection.current();
+        const uint32_t selected = g_selection.current();
+        // The bridge only steers Spotify, and tells it by the two low bits: Telegram (5) would look like it.
+        c->activation = SpotifySelection::target(selected) == 1 ? selected : selected & ~7u;
         c->want_play = request.playing;
         if (const int ms = g_seek_ms.exchange(0)) c->seek_total_ms += ms;
         if (c->bridge_beat != beat) { beat = c->bridge_beat; beat_at = now; }
@@ -678,8 +686,9 @@ void run()
             }
             if (!logged_none) {
                 logged_none = true;
-                L("media: no %s player is open (start the %s app, or play something in the web player)", kName[target],
-                  kName[target]);
+                if (target == 5) L("media: Telegram Desktop has nothing playing (play a song in a Telegram chat first)");
+                else L("media: no %s player is open (start the %s app, or play something in the web player)", kName[target],
+                       kName[target]);
             }
             if (SpotifySelection::should_launch(activation,request.playing != 0,launched) &&
                 activation==g_selection.current() && !g_quit) {
@@ -869,6 +878,9 @@ void run()
                             seek_hold_until = seek_tick + 3000;
                             next_poll = 0;
                         } else L("media: couldn't move Apple Music's progress slider");
+                    } else if (len_s <= 0) {
+                        // No length (Telegram Desktop gives Windows none): every step would look like the song's end.
+                        L("media: this player doesn't allow scrubbing");
                     } else {
                         auto target = pos + std::chrono::milliseconds(ms);
                         if (target.count() < 0) target = {};
@@ -912,7 +924,8 @@ void run()
                 // The capturable desktop players: Spotify.exe, Apple Music, and TIDAL (its audio
                 // renders in the child TIDALPlayer.exe, inside the captured process tree).
                 g_state.desktop_app = (target == 1 && is_spotify_app(aumid)) || (target == 2 && apple_is_app(aumid)) ||
-                                      (target == 3 && is_tidal_app(aumid)) || (target == 4 && !media_exe.empty());
+                                      (target == 3 && is_tidal_app(aumid)) || (target == 4 && !media_exe.empty()) ||
+                                      (target == 5 && is_telegram_app(aumid));
                 g_state.exe = media_exe;
                 g_state.playing = playing;
                 g_state.title = narrow(title);
@@ -1074,11 +1087,11 @@ void helper_log(const char* fmt, ...)
 } // namespace
 
 namespace { bool g_apps_on = false, g_media_app_on = false; }
-void spotify_set_available(bool spotify, bool apple, bool tidal)
+void spotify_set_available(bool spotify, bool apple, bool tidal, bool telegram)
 {
     {
         std::lock_guard<std::mutex> lk(g_service_mu);
-        g_apps_on = spotify || apple || tidal;
+        g_apps_on = spotify || apple || tidal || telegram;
         g_available = g_apps_on || g_media_app_on;
         g_capture = g_available;   // all of them are captured through the game (process loopback)
     }
@@ -1144,6 +1157,9 @@ bool streaming_app_installed(int target)
     if (target == 3)
         return protocol_registered(L"tidal") || file_installed(L"LOCALAPPDATA", L"TIDAL\\TIDAL.exe") ||
                store_package_installed(L"WiMPMusic.27241E05630EA");
+    if (target == 5)   // Telegram Desktop registers tg: when it runs, also a portable copy
+        return protocol_registered(L"tg") || file_installed(L"APPDATA", L"Telegram Desktop\\Telegram.exe") ||
+               store_package_installed(L"TelegramMessengerLLP.TelegramDesktop");
     return false;
 }
 

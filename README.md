@@ -59,6 +59,17 @@ The car wheel shows the connected phone or Not connected. In **Custom Radio Sett
 
 Default keys are **Pause**, **End** and **Home**. The game shows supported actions. Local pause silences the station when remote pause is unavailable. Title, artist, duration, progress, repeat and skip depend on the phone and player. Paired BLE devices with a different name can be linked from the tray. A matching Windows session may provide a cover. Otherwise the station uses its own logo. No online artwork lookup.
 
+## Telegram Desktop station
+
+If Telegram Desktop is installed, a **Telegram** station appears on the radio wheel. Play a song in any Telegram chat on the PC, then select the station in the car. It uses Windows media controls, like the Spotify station: next / previous song, play / pause, pause on leaving the car, song title, artist and cover, and the sound comes from the car.
+
+- Start the song in Telegram first. The mod does not open Telegram or choose a chat. Next and previous follow that chat's music.
+- No seeking or progress bar: Telegram Desktop gives Windows no song position.
+- Telegram's calls, voice messages and notification sounds go through the game too while the station plays.
+- To remove it, turn off **Custom Radio Settings → Sources → Telegram** (`telegram=0` in `radio.ini`). Its station leaves the wheel the next time the game starts.
+
+Hardware validation pending.
+
 ### How it works
 
 The VISE plugin starts a companion for the lifetime of the runner. It listens for incoming A2DP, identifies a unique phone session, temporarily mutes that direct route and captures 48 kHz stereo using WASAPI. The worker requests MMCSS audio scheduling and packet notifications with a polling fallback. The game reads 10 ms blocks from a one-second ring with 400 ms initial buffering. A busy lock delays the read instead of injecting silence. The native station has another queue. Buffer sizes are not end-to-end latency measurements. Diagnostics contain counters and status, no recorded audio. Bluetooth dropouts before capture can still be audible.
