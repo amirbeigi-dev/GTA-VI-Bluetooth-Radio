@@ -5,6 +5,7 @@
 #include <map>
 #include <wrl/client.h>
 #include "apple_music.hpp"
+#include "telegram_ui.hpp"
 #include "spotify_capture.hpp"
 #include "spotify_playback.hpp"
 #include "linux_bridge.hpp"
@@ -616,6 +617,7 @@ void run()
                 mixer.release_later();
             }
             apple_window_leave(apple, apple_host);
+            telegram_ui_idle();
             cur = nullptr;
             pause = {};
             had_native_mixer = false;
@@ -742,6 +744,8 @@ void run()
                         seek_hold_until = seek_tick + 3000;
                         next_poll = 0;
                     } else L("media: couldn't move Apple Music's progress slider");
+                } else if (cur_target == 5) {
+                    if (!telegram_ui_seek(0)) L("media: Telegram's player bar wasn't found to go back to the start of the song");
                 } else if (const auto tl = s.GetTimelineProperties(); !tl || !s.TryChangePlaybackPositionAsync(tl.StartTime().count()).get())
                     L("media: the player didn't go back to the start of the song");
             };
@@ -878,8 +882,17 @@ void run()
                             seek_hold_until = seek_tick + 3000;
                             next_poll = 0;
                         } else L("media: couldn't move Apple Music's progress slider");
+                    } else if (cur_target == 5) {
+                        // Telegram gives Windows no times and takes no seek requests: its own slider is moved.
+                        const TelegramTime t = telegram_ui_time();
+                        const double to_s = std::max(0.0, t.pos_s + ms / 1000.0);
+                        if (t.len_s > 0 && to_s >= t.len_s) {
+                            if (repeating()) restart_song(t.len_s);
+                            else s.TrySkipNextAsync().get();
+                        } else if (!t.found || !telegram_ui_seek(to_s))
+                            L("media: Telegram's song position isn't known (yet), the scrub is dropped");
                     } else if (len_s <= 0) {
-                        // No length (Telegram Desktop gives Windows none): every step would look like the song's end.
+                        // No length: every step would look like the song's end.
                         L("media: this player doesn't allow scrubbing");
                     } else {
                         auto target = pos + std::chrono::milliseconds(ms);
@@ -905,6 +918,7 @@ void run()
                 if (playing) pos += winrt::clock::now() - tl.LastUpdatedTime();
                 std::wstring title{props.Title()}, artist{props.Artist()};
                 if (target == 2) apple_clean_artist(artist);
+                if (target == 5) telegram_ui_track(g_log, title, playing);
                 const int status = (int)pb.PlaybackStatus();
                 const bool song_changed = title + L"\n" + artist != last_key;
                 std::shared_ptr<const std::vector<uint8_t>> art;
@@ -930,8 +944,9 @@ void run()
                 g_state.playing = playing;
                 g_state.title = narrow(title);
                 g_state.artist = narrow(artist);
-                g_state.len_s = std::chrono::duration<double>(tl.EndTime() - tl.StartTime()).count();
-                double at_s = std::chrono::duration<double>(pos - tl.StartTime()).count();
+                const TelegramTime shown = target == 5 ? telegram_ui_time() : TelegramTime{};
+                g_state.len_s = target == 5 ? shown.len_s : std::chrono::duration<double>(tl.EndTime() - tl.StartTime()).count();
+                double at_s = target == 5 ? shown.pos_s : std::chrono::duration<double>(pos - tl.StartTime()).count();
                 if (seek_hold_until > GetTickCount64()) at_s = seek_pos + (playing ? (GetTickCount64() - seek_tick) / 1000.0 : 0);
                 g_state.pos_s = std::clamp(at_s, 0.0, g_state.len_s);
                 g_state.song_id = song_id;
@@ -950,6 +965,7 @@ void run()
             // The player closed or is busy; try again next round.
         }
     }
+    telegram_ui_stop();
     apple_window_leave(apple, apple_host);
     LockSetForegroundWindow(LSFW_UNLOCK);
     try {
@@ -1074,6 +1090,8 @@ bool start_helper()
 void helper_log(const char* fmt, ...)
 {
     if (!g_shm) return;
+    static std::mutex mu;   // the controller and Telegram's window reader both log
+    std::lock_guard<std::mutex> lock(mu);
     char buf[200];
     va_list ap;
     va_start(ap, fmt);

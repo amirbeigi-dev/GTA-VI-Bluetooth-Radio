@@ -64,7 +64,7 @@ Default keys are **Pause**, **End** and **Home**. The game shows supported actio
 If Telegram Desktop is installed, a **Telegram** station appears on the radio wheel. Play a song in any Telegram chat on the PC, then select the station in the car. It uses Windows media controls, like the Spotify station: next / previous song, play / pause, pause on leaving the car, song title, artist and cover, and the sound comes from the car.
 
 - Start the song in Telegram first. The mod does not open Telegram or choose a chat. Next and previous follow that chat's music.
-- No seeking or progress bar: Telegram Desktop gives Windows no song position.
+- Seeking and the progress bar come from Telegram's own player bar, because Telegram Desktop gives Windows no song position. Keep its window open or minimized, and Telegram up to date. The song length appears some seconds into a song and is accurate to a few seconds.
 - Telegram's calls, voice messages and notification sounds go through the game too while the station plays.
 - To remove it, turn off **Custom Radio Settings → Sources → Telegram** (`telegram=0` in `radio.ini`). Its station leaves the wheel the next time the game starts.
 

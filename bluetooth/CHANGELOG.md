@@ -1,7 +1,8 @@
 # Unreleased • Telegram Desktop station
 
 - Add a Telegram station to the radio wheel when Telegram Desktop is installed. Next, previous, play, pause and song info use Windows media controls. Its sound is captured and played through the game like Spotify's.
-- Ignore seeking on players that report no song length. It skipped to the next song before.
+- Show Telegram's song position and seek by reading and clicking the player bar in its window. The mouse and window focus stay untouched.
+- Ignore seeking on other players that report no song length. It skipped to the next song before.
 - Hardware validation pending.
 
 # 0.6.2-alpha.1 • Independent media keys and iPhone discovery
