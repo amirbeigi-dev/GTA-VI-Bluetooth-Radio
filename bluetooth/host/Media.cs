@@ -199,8 +199,13 @@ sealed partial class Media {
     }
     readonly bool[] direct={true,true};
     async Task Service(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision,bool appleOnly,HandsetRemote keys=null) {
+        var command=await PrepareService(s,device,ct,revision,appleOnly);
+        if(command!=null)await Drive(command,s.Uuid==ams,device,ct,revision,keys);
+    }
+    async Task<GattCharacteristic> PrepareService(GattDeviceService s,BluetoothLEDevice device,CancellationToken ct,int revision,bool appleOnly){
         bool ios=s.Uuid==ams;
         var cmd=await Get(s,ios?remote:Id(0x2BA4));
+        ct.ThrowIfCancellationRequested();
         if(!Writable(cmd))throw new IOException("No writable control point");
         if(ios) {
             // Some players never publish an initial command list. Allow standard
@@ -212,16 +217,19 @@ sealed partial class Media {
                 Host.Log("AMS command list unavailable");
             }
             ct.ThrowIfCancellationRequested();
-            if(revision!=bindingRevision)return;
+            if(revision!=bindingRevision)return null;
             if(device.ConnectionStatus!=BluetoothConnectionStatus.Connected)throw new IOException("Control link closed");
             try{
                 var data=await Get(s,update);
+                ct.ThrowIfCancellationRequested();
                 if(data!=null){
                     GattCharacteristic full=null;
                     await Listen(data,b=>{var pending=UpdateApple(full,b,ct);});
+                    ct.ThrowIfCancellationRequested();
                     await Write(data,0,1);
                     full=await Get(s,new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7"));
                     await ReadPlayer(full,revision,ct);
+                    ct.ThrowIfCancellationRequested();
                     await Write(data,2,0,2,3);
                 }
             }catch(Exception){Host.Log("AMS metadata unavailable, retaining manual controls");}
@@ -249,10 +257,10 @@ sealed partial class Media {
             }
         }
         ct.ThrowIfCancellationRequested();
-        if(revision!=bindingRevision)return;
-        await Drive(cmd,ios,device,ct,revision,keys);
+        if(revision!=bindingRevision)return null;
+        return cmd;
     }
-    async Task Drive(GattCharacteristic cmd,bool ios,BluetoothLEDevice device,CancellationToken ct,int revision,HandsetRemote keys){
+    async Task Drive(GattCharacteristic cmd,bool ios,BluetoothLEDevice device,CancellationToken ct,int revision,HandsetRemote keys,Func<bool> handoff=null){
         ct.ThrowIfCancellationRequested();
         if(revision!=bindingRevision)return;
         using(var plus=new Semaphore(0,120,@"Local\GTAVI.Bluetooth.Forward.Seconds"))
@@ -267,6 +275,7 @@ sealed partial class Media {
                 var covers=Task.Run(()=>Covers(ct));
                 var follow=new Follow();
                 while(!ct.IsCancellationRequested && revision==bindingRevision && (cmd==null || device.ConnectionStatus==BluetoothConnectionStatus.Connected)) {
+                    if(handoff!=null && handoff())break;
                     if(keys!=null){
                         keyReady=keys.Ready;
                         advert=keys.Advertising;

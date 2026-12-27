@@ -138,6 +138,9 @@ sealed partial class Media {
                 catch(OperationCanceledException){}
                 if(last!=0)throw new Exception("Stuck remote key");
             }
+            TestProbe();
+            if(!Conflict("A","B","") || Conflict("A","a","") || Conflict("A","B","A") ||
+               Conflict("","A","") || Conflict("A","",""))throw new Exception("Saved phone mismatch");
             var request=new OneAttempt();
             if(request.Take(0) || request.Take(2) || !request.Take(1) || request.Take(1))
                 throw new Exception("One manual discovery per remote");
@@ -176,6 +179,58 @@ sealed partial class Media {
         }
         return list.ToArray();
     }
+    static async Task ControlSession(HandsetRemote keys,bool allowKeys,string selected,int rev,CancellationToken token){
+        using(var probe=new AppleProbe(keys.Peer,rev,token)){
+            var window=Stopwatch.StartNew();
+            Func<bool> handoff=()=>{
+                if(token.IsCancellationRequested || rev!=bindingRevision)return true;
+                advert=keys.Advertising;
+                var subscribers=keys.Subscribers();
+                linkStats=selected+" subscribers="+subscribers.Length+" target="+
+                    subscribers.Any(id=>Matches(keys.Peer,id,true));
+                return probe.Poll();
+            };
+            while(rev==bindingRevision && !token.IsCancellationRequested){
+                bool ready=handoff();
+                bool active=keys.Ready;
+                var path=ChoosePath(rev==bindingRevision && !token.IsCancellationRequested,
+                    ready,active,probe.Finished,!allowKeys || keys.Failed || window.ElapsedMilliseconds>=60000);
+                if(path==PathChoice.End)break;
+                if(path==PathChoice.Apple){
+                    detail="";
+                    await probe.Run(rev,keys);
+                    if(rev!=bindingRevision || token.IsCancellationRequested)return;
+                    if(keys.Ready){
+                        detail="Apple service ended | Media keys available";
+                        await new Media().Drive(null,true,null,token,rev,keys);
+                    }
+                    if(rev==bindingRevision)State("Remote ended");
+                    return;
+                }
+                if(path==PathChoice.Keys){
+                    detail="Media keys available";
+                    // Only one command consumer owns game events at any time.
+                    await new Media().Drive(null,true,null,token,rev,keys,handoff);
+                    if(!probe.Ready){
+                        if(rev==bindingRevision)State("Remote ended");
+                        return;
+                    }
+                    continue;
+                }
+                State(!probe.Finished?"Checking iPhone service":
+                    keys.Subscribers().Length==0?"Waiting for media keys":"Different subscriber");
+                detail="AMS "+discovery+" | "+keys.Subscribers().Length+" key subscribers";
+                await Task.Delay(200,token);
+            }
+            if(rev==bindingRevision && !token.IsCancellationRequested){
+                State(!allowKeys?"AMS "+discovery:keys.Failed?"Advertising stopped":"No key subscription");
+                detail="AMS "+discovery+" | "+linkStats;
+                Host.Log(detail);
+            }
+        }
+    }
+    static bool Conflict(string saved,string automatic,string confirmed)=>
+        saved!="" && automatic!="" && !Matches(saved,automatic,true) && !Matches(saved,confirmed,true);
     static async Task Invite(DeviceInformation phone,CancellationToken token,int rev,bool keys){
         using(var remoteKeys=new HandsetRemote()){
             State("Preparing remote");
@@ -197,56 +252,21 @@ sealed partial class Media {
                 paired=list;
                 var saved=Saved(phone);
                 var candidates=Candidates(list,phone,saved);
-                linkStats="matches="+candidates.Length+" saved="+(saved!="")+" subscribers="+subscribers.Length;
-                if(remoteKeys.Peer==null){
-                    if(candidates.Length!=1){
-                        State(list.Length==0?"No paired BLE":candidates.Length==0?"No matching BLE phone":"Multiple BLE matches");
-                        detail=list.Length==0?"Check phone Bluetooth for a new pairing request":"Use Select paired BLE phone";
-                    }else if(time.ElapsedMilliseconds>=1000 && attempt.Take(candidates.Length)){
-                        remoteKeys.Peer=candidates[0].Id;
-                        State("Checking iPhone service");
-                        discovery="pending";
-                        detail="One request while advertising";
-                        try{
-                            using(var device=await OpenOnTray(remoteKeys.Peer,null,rev,token)){
-                                token.ThrowIfCancellationRequested();
-                                if(rev!=bindingRevision)return;
-                                if(device==null)discovery="access denied";
-                                else{
-                                    var result=await device.GetGattServicesForUuidAsync(ams,BluetoothCacheMode.Uncached);
-                                    try{
-                                        token.ThrowIfCancellationRequested();
-                                        if(rev!=bindingRevision)return;
-                                        discovery=result.Status.ToString();
-                                        var service=result.Status==GattCommunicationStatus.Success?
-                                            result.Services.FirstOrDefault(x=>x.Uuid==ams):null;
-                                        if(service!=null){
-                                            discovery="AMS found";
-                                            detail="";
-                                            await new Media().Service(service,device,token,rev,true,remoteKeys);
-                                            if(rev==bindingRevision)State("Remote ended");
-                                            return;
-                                        }
-                                        if(result.Status==GattCommunicationStatus.Success)discovery="no Apple service";
-                                    }finally{if(result.Services!=null)foreach(var svc in result.Services)svc.Dispose();}
-                                }
-                            }
-                        }catch(OperationCanceledException){throw;}
-                         catch(Exception ex){discovery="failed 0x"+ex.HResult.ToString("X8");}
-                        if(rev!=bindingRevision)return;
-                        Host.Log("Remote AMS "+discovery);
-                        if(!keys){State("AMS "+discovery);detail="No active Apple service";return;}
-                    }
-                }
-                if(remoteKeys.Peer!=null){
-                    if(remoteKeys.Ready && list.Any(p=>Matches(remoteKeys.Peer,p.Id,true))){
-                        detail="Media keys available | AMS "+discovery;
-                        await new Media().Drive(null,true,null,token,rev,remoteKeys);
-                        if(rev==bindingRevision)State("Remote ended");
-                        return;
-                    }
-                    State(subscribers.Length==0?"Waiting for media keys":"Different subscriber");
-                    detail="AMS "+discovery+" | "+subscribers.Length+" key subscribers";
+                var automatic=Candidates(list,phone,"");
+                bool conflict=Conflict(saved,automatic.Length==1?automatic[0].Id:"",selectedDuringSetup);
+                linkStats="matches="+candidates.Length+" saved="+(saved!="")+" automatic="+automatic.Length+
+                    " conflict="+conflict;
+                if(conflict || candidates.Length!=1){
+                    State(conflict?"Saved phone differs":list.Length==0?"No paired BLE":
+                        candidates.Length==0?"No matching BLE phone":"Multiple BLE matches");
+                    detail=conflict?"Select paired BLE phone > Match automatically":
+                        list.Length==0?"Check phone Bluetooth for a new pairing request":"Use Select paired BLE phone";
+                }else if(time.ElapsedMilliseconds>=1000 && attempt.Take(candidates.Length)){
+                    remoteKeys.Peer=candidates[0].Id;
+                    State("Checking iPhone service");
+                    discovery="opening";
+                    await ControlSession(remoteKeys,keys,linkStats,rev,token);
+                    return;
                 }
                 if(remoteKeys.Failed && time.ElapsedMilliseconds>3000){
                     State("Advertising stopped");detail="AMS "+discovery;return;

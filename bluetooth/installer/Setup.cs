@@ -98,7 +98,7 @@ static partial class Setup {
                 Move(Combine(stage,f),Safe(f));installed.Add(f);
                 if(simulateFailure || Hash(Safe(f))!=checks[f])throw new IOException("Install verification failed "+f);
             }
-            File.WriteAllText(Combine(work,"keys-061"),"0.6.1-alpha.1");
+            File.WriteAllText(Combine(work,"keys-062"),"0.6.2-alpha.1");
             Directory.Move(work,State);
         }catch{
             foreach(var f in installed) Move(Safe(f),Combine(work,"failed",f));
@@ -146,7 +146,7 @@ static partial class Setup {
             throw;
         }
     }
-    const string syncDir=@".bt-radio\keys-061", syncHost=@"plugins\gta6-custom-radio\BluetoothRadio.exe";
+    const string syncDir=@".bt-radio\keys-062", syncHost=@"plugins\gta6-custom-radio\BluetoothRadio.exe";
     static void UpdateSync(bool undo){
         Closed();
         var targets=new[]{Safe(syncHost),Safe(plugin)};
@@ -204,7 +204,7 @@ static partial class Setup {
             if(!Exists(old)||Exists(plugin))throw new Exception("Rollback");
             Apply(false);
             if(!Exists(plugin)||Exists(old)||File.ReadAllText(Safe(@"plugins\gta6-custom-radio\radio.ini"))!="old")throw new Exception("Upgrade");
-            if(!Exists(@".bt-radio\bluetooth-v2\keys-061"))throw new Exception("Missing version");
+            if(!Exists(@".bt-radio\bluetooth-v2\keys-062"))throw new Exception("Missing version");
             var asi=File.ReadAllBytes(Safe(plugin));
             var host=File.ReadAllBytes(Safe(syncHost));
             File.WriteAllText(Safe(plugin),"prior ASI");
@@ -231,11 +231,11 @@ static partial class Setup {
             }
             Closed();
             bool rollback=Directory.Exists(Safe(syncDir));
-            bool fresh=Exists(@".bt-radio\bluetooth-v2\keys-061");
+            bool fresh=Exists(@".bt-radio\bluetooth-v2\keys-062");
             if(rollback || (!fresh && (Exists(syncHost) || Directory.Exists(State) || Exists(plugin)))){
                 if(!Exists(plugin) || !Exists(syncHost))throw new IOException("Enable the installed Bluetooth-Radio.asi and check the receiver files before upgrading.");
                 if(NeedsVise())throw new IOException("Repair VISE before upgrading.");
-                string question=rollback?"Restore the previous Bluetooth Radio version?":"Update Bluetooth Radio to 0.6.1-alpha.1? Your settings will be kept.";
+                string question=rollback?"Restore the previous Bluetooth Radio version?":"Update Bluetooth Radio to 0.6.2-alpha.1? Your settings will be kept.";
                 if(MessageBox.Show(question+"\n\n"+root,title,MessageBoxButtons.YesNo)!=DialogResult.Yes)return 0;
                 UpdateSync(rollback);
                 MessageBox.Show(rollback?"Previous version restored.":"Updated. Launch VODKA normally. Run Setup again to undo.",title);

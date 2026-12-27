@@ -1,3 +1,10 @@
+# 0.6.2-alpha.1 • Independent media keys and iPhone discovery
+
+- Activate verified media key subscriptions while the single Apple service query is still running. Stop waiting after 20 seconds, discard late replies and keep listening passively during setup.
+- Hand off to AMS only after the service is ready. Maintain a single command reader. No automatic reconnect.
+- Show the current discovery stage, elapsed time and selected subscriber status. Flag saved bindings that disagree with a unique audio match. Require explicit selection for conflicts.
+- Hardware validation pending.
+
 # 0.6.1-alpha.1 • Phone controls and exit pause
 
 - Keep the remote active during one explicit, uncached Apple service query. Match saved BLE identities, Windows device containers or a unique name. Check incoming paired subscribers independently of the client connection state.

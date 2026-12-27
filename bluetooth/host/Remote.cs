@@ -19,11 +19,12 @@ sealed partial class Media {
         if(reason==s)return;
         reason=s; Host.Log("Controls: "+s);
     }
+    static volatile string selectedDuringSetup="";
     static void SelectDevice(DeviceInformation phone,string id) {
         try {
             lock(IdentityProperties)File.WriteAllLines(BindingFile,new[]{phone.Id,id});
             if(!offering)Request();
-            else detail="Selection saved for remote";
+            else {selectedDuringSetup=id;detail="Selection saved for remote";}
         }catch(Exception){State("Cannot save selection");}
     }
     static volatile bool findIPhone;
@@ -65,7 +66,7 @@ sealed partial class Media {
     static string Report(){
         var m=current;
         var summary=Summary;
-        lock(m)return "BT Radio 0.6.1-alpha.1 | audio live="+Host.Live+" | "+summary+
+        lock(m)return "BT Radio 0.6.2-alpha.1 | audio live="+Host.Live+" | "+summary+
             Environment.NewLine+"paired="+paired.Length+" "+linkStats+" | last advert="+advert+" keys="+m.keyReady+
             Environment.NewLine+"discovery="+discovery+" | capabilities="+m.Capabilities+
             " playing="+m.playing+" paused="+m.paused+" | "+game;
@@ -80,18 +81,19 @@ sealed partial class Media {
         var stop=controls.DropDownItems.Add("Stop media remote",null,(s,e)=>{if(active() && offering)Request(false,Mode.Stop);});
         var iphone=controls.DropDownItems.Add("Find iPhone once",null,(s,e)=>{if(active() && !offering)Request(true);});
         var connect=controls.DropDownItems.Add("Connect controls once",null,(s,e)=>{if(active() && !offering)Request();});
-        controls.DropDownItems.Add("Copy control report",null,(s,e)=>{
+        var copy=controls.DropDownItems.Add("Copy control report",null,(s,e)=>{
             try{Clipboard.SetText(Report());detail="Control report copied";}
             catch(Exception){detail="Clipboard unavailable";}
         });
         var choose=new ToolStripMenuItem("Select paired BLE phone");
         choose.DropDownOpening+=(sender,args)=>{
             choose.DropDownItems.Clear();
+            var auto=Candidates(paired,phone,"");
             choose.DropDownItems.Add("Match automatically",null,(s,e)=>{if(active())SelectDevice(phone,"");});
             int i=0;
             foreach(var p in paired) {
                 string tag=p.Id.Length>5?p.Id.Substring(p.Id.Length-5):(++i).ToString();
-                choose.DropDownItems.Add((String.IsNullOrWhiteSpace(p.Name)?"Unnamed":p.Name)+" ("+tag+")",null,
+                choose.DropDownItems.Add((auto.Length==1 && auto[0].Id==p.Id?"[Audio match] ":"")+(String.IsNullOrWhiteSpace(p.Name)?"Unnamed":p.Name)+" ("+tag+")",null,
                     (s,e)=>{if(active())SelectDevice(phone,p.Id);});
             }
         };
@@ -122,6 +124,7 @@ sealed partial class Media {
                 header.Text=!online?"Audio disconnected":m.kind=="Audio only"?reason:
                     m.kind+" | "+(m.playing?"Playing":m.paused?"Paused":"State unknown");
             }
+            copy.Text=offering && m.kind=="Audio only"?"Copy control report (in progress)":"Copy control report";
             info.Text=detail.Length>0?detail:"Audio and controls use separate Bluetooth links";
             bool busy=offering || reason=="Checking controls" || reason=="Scanning iPhone";
             start.Visible=invite.Visible=iphone.Visible=connect.Visible=!offering;
@@ -159,7 +162,7 @@ sealed partial class Media {
                     if(explicitRequest && requested!=Mode.Standard){
                         var mode=requested;
                         if(mode==Mode.Stop){State("Remote off");break;}
-                        discovery="idle";linkStats="";advert="starting";offering=true;
+                        discovery="idle";linkStats="";advert="starting";selectedDuringSetup="";offering=true;
                         try{
                             await Invite(phone,token,revision,mode==Mode.Keys);
                         }catch(OperationCanceledException){throw;}
@@ -174,7 +177,14 @@ sealed partial class Media {
                     paired=all.ToArray();
                     string saved=Saved(phone);
                     var match=Candidates(paired,phone,saved);
-                    linkStats="matches="+match.Length;
+                    var automatic=Candidates(paired,phone,"");
+                    bool conflict=Conflict(saved,automatic.Length==1?automatic[0].Id:"","");
+                    linkStats="matches="+match.Length+" saved="+(saved!="")+" automatic="+automatic.Length+" conflict="+conflict;
+                    if(!explicitRequest && conflict){
+                        State("Saved phone differs");
+                        detail="Check Select paired BLE phone";
+                        break;
+                    }
                     token.ThrowIfCancellationRequested();
                     if(revision!=bindingRevision)break;
                     if(match.Length==1){
