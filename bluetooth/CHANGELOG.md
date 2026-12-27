@@ -1,3 +1,9 @@
+# 0.6.3-alpha.1 • Automatic phone controls
+
+- Hold a Bluetooth LE session to the one paired phone that is playing, so track changes and exit pause no longer depend on a manual query that Windows abandons after a few seconds. Resume waiting after a dropped link. Try three times when the phone is reachable but its media service is not listed yet.
+- Applies only while the phone's audio is open. No A2DP request, pairing or advertising. Stop media remote also releases the link.
+- Build the installer for pull requests. iPhone hardware validation pending.
+
 # 0.6.2-alpha.1 • Independent media keys and iPhone discovery
 
 - Activate verified media key subscriptions while the single Apple service query is still running. Stop waiting after 20 seconds, discard late replies and keep listening passively during setup.

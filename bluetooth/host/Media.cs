@@ -392,6 +392,7 @@ sealed partial class Media {
     }
     internal static void Test() {
         TestPhoneSelection();
+        TestResume();
         HandsetRemote.Test().GetAwaiter().GetResult();
         Follow.Test();
         var seed=new Media();
