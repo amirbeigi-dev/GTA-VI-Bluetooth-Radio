@@ -4,7 +4,7 @@ $stage = 'START'
 $connection = $null
 $engine = $null
 $exitCode = 1
-$report = [ordered]@{ version='0.6.2-alpha.1'; mode=$Mode; build=[Environment]::OSVersion.Version.Build; result='ERROR' }
+$report = [ordered]@{ version='0.7.0-alpha.1'; mode=$Mode; build=[Environment]::OSVersion.Version.Build; result='ERROR' }
 . (Join-Path $PSScriptRoot 'WinRT.ps1')
 try {
     if (![Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell.' }

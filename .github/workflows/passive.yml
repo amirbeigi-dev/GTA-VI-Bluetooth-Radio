@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: [bluetooth/host/**, bluetooth/installer/**, src/menu*.inc, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
+  pull_request:
+    paths: [bluetooth/host/**, bluetooth/installer/**, src/menu*.inc, .github/workflows/passive.yml, src/controller_mapping.hpp, src/plugin.cpp, tests/menu_native_checks.inc]
 permissions:
   contents: read
 jobs:
@@ -28,7 +30,7 @@ jobs:
         run: call bluetooth\tests\windows\test.cmd
       - name: Install, upgrade and restore Windows fixtures
         run: |
-          $exe='Bluetooth-Radio-Setup-0.6.2-alpha.1.exe'
+          $exe='Bluetooth-Radio-Setup-0.7.0-alpha.1.exe'
           New-Item build/kit -ItemType Directory | Out-Null
           Copy-Item package/plugins build/kit -Recurse
           Copy-Item build/mod/modules/Release/gta6-custom-radio.asi build/kit/plugins/Bluetooth-Radio.asi
@@ -72,7 +74,8 @@ jobs:
   publish:
     needs: [test, gestures, settings]
     if: >-
-      startsWith(github.event.head_commit.message, 'release(keys): 0.6.2-alpha.1')
+      github.event_name == 'push' &&
+      startsWith(github.event.head_commit.message, 'release(keys): 0.7.0-alpha.1')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,10 +87,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create bt-v0.6.2-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.6.2-alpha.1 | Independent media keys and iPhone discovery' --notes 'Windows x64. One unsigned Setup EXE for new installations and upgrades from 0.2.x through 0.6.1. Close the game and VODKA including its tray icon, launch Setup and select vodka.exe. Keep the previous plugin enabled for upgrades. Missing VISE requires internet. Run Setup again to roll back.
+          gh release create bt-v0.7.0-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.7.0-alpha.1 | Telegram station and iPhone remote' --notes 'Windows x64. One unsigned Setup EXE for new installations and upgrades from 0.2.x through 0.6.4. Close the game and VODKA including its tray icon, launch Setup and select vodka.exe. Keep the previous plugin enabled for upgrades. Missing VISE requires internet. Run Setup again to roll back.
 
           In VODKA enable Mods → VISE → Plugins → Bluetooth-Radio.asi. Select the PC on the paired phone and tune to Bluetooth in the car.
 
-          Start phone audio. In the Windows tray use Bluetooth Radio → Phone controls → Start media remote once. Keep the existing pairing. Check any new pairing prompt on both devices. The PC is discoverable until stopped or setup times out. Media keys now work independently of a pending Apple service check. The app stops waiting for that check after 20 seconds. If Saved phone differs appears, check Select paired BLE phone. Confirm your own phone only. No automatic reconnect. If buttons remain disabled after the 60-second setup window, use Copy control report.
+          For an iPhone, forget the PC on the phone and remove the phone in Windows first. In the tray choose Turn on iPhone remote, then tap the PC in iPhone Settings → Bluetooth and accept the code on both devices. The tray shows Phone connected. If audio is missing, add the phone in Windows Bluetooth settings. The remote stays on for later sessions until you turn it off. If buttons stay disabled, use Copy control report.
 
           Test Pause and Next on the phone. With Bluetooth auto-pause enabled, a media key subscriber can receive a discrete Pause on exit. Automatic resume requires playback feedback. Phone and laptop hardware validation pending.'

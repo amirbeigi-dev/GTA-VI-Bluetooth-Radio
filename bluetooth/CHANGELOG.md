@@ -1,9 +1,22 @@
-# Unreleased • Telegram Desktop station
+# 0.7.0-alpha.1 • Telegram Desktop station
 
 - Add a Telegram station to the radio wheel when Telegram Desktop is installed. Next, previous, play, pause and song info use Windows media controls. Its sound is captured and played through the game like Spotify's.
 - Show Telegram's song position and seek by reading and clicking the player bar in its window. The mouse and window focus stay untouched.
 - Ignore seeking on other players that report no song length. It skipped to the next song before.
 - Hardware validation pending.
+
+# 0.6.4-alpha.1 • iPhone remote
+
+- Run the media remote independently of phone audio. Before, it stopped as soon as audio dropped, so an iPhone could never pair while it was available. Keep it on in later sessions until turned off.
+- While the remote is on, let the iPhone open the control link. Accept a single paired subscriber. Several subscribers control nothing.
+- Stop waiting for a media service query after 20 seconds and discard late replies. Show the remote state in the tray and the control report.
+- iPhone hardware validation pending.
+
+# 0.6.3-alpha.1 • Automatic phone controls
+
+- Hold a Bluetooth LE session to the one paired phone that is playing, so track changes and exit pause no longer depend on a manual query that Windows abandons after a few seconds. Resume waiting after a dropped link. Try three times when the phone is reachable but its media service is not listed yet.
+- Applies only while the phone's audio is open. No A2DP request, pairing or advertising. Stop media remote also releases the link.
+- Build the installer for pull requests. iPhone hardware validation pending.
 
 # 0.6.2-alpha.1 • Independent media keys and iPhone discovery
 

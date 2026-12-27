@@ -27,7 +27,7 @@ sealed partial class Media {
         GattServiceProvider provider;
         GattLocalCharacteristic report,control;
         bool started;
-        internal string Peer;
+        internal volatile string Peer;
         internal bool Ready {
             get {return report!=null && Peer!=null && Recipient()!=null;}
         }
@@ -37,6 +37,12 @@ sealed partial class Media {
                     .Where(c=>c.Session.SessionStatus==GattSessionStatus.Active)
                     .Select(c=>c.Session.DeviceId.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             }catch(Exception){return new string[0];}
+        }
+        // Every subscriber was paired by the person, over an encrypted link.
+        internal bool Adopt(){
+            if(Ready)return true;
+            Peer=SolePeer(Subscribers());
+            return Ready;
         }
         internal string Advertising=>provider.AdvertisementStatus.ToString();
         GattSubscribedClient Recipient(){
@@ -231,21 +237,21 @@ sealed partial class Media {
     }
     static bool Conflict(string saved,string automatic,string confirmed)=>
         saved!="" && automatic!="" && !Matches(saved,automatic,true) && !Matches(saved,confirmed,true);
-    static async Task Invite(DeviceInformation phone,CancellationToken token,int rev,bool keys){
-        using(var remoteKeys=new HandsetRemote()){
-            State("Preparing remote");
-            await remoteKeys.Prepare(keys);
+    static async Task Invite(DeviceInformation phone,CancellationToken token,int rev){
+        using(var invite=new HandsetRemote()){
+            State("Preparing invitation");
+            await invite.Prepare(false);
             token.ThrowIfCancellationRequested();
             if(rev!=bindingRevision)return;
-            remoteKeys.Start();
+            invite.Start();
             State("Checking paired phones");
             var time=Stopwatch.StartNew();
             var attempt=new OneAttempt();
             var resolved=new System.Collections.Generic.Dictionary<string,DeviceInformation>(StringComparer.OrdinalIgnoreCase);
             while(rev==bindingRevision && time.ElapsedMilliseconds<60000){
                 token.ThrowIfCancellationRequested();
-                advert=remoteKeys.Advertising;
-                var subscribers=remoteKeys.Subscribers();
+                advert=invite.Advertising;
+                var subscribers=invite.Subscribers();
                 var list=await RemoteList(subscribers,resolved,rev,token);
                 token.ThrowIfCancellationRequested();
                 if(rev!=bindingRevision)return;
@@ -262,19 +268,19 @@ sealed partial class Media {
                     detail=conflict?"Select paired BLE phone > Match automatically":
                         list.Length==0?"Check phone Bluetooth for a new pairing request":"Use Select paired BLE phone";
                 }else if(time.ElapsedMilliseconds>=1000 && attempt.Take(candidates.Length)){
-                    remoteKeys.Peer=candidates[0].Id;
+                    invite.Peer=candidates[0].Id;
                     State("Checking iPhone service");
                     discovery="opening";
-                    await ControlSession(remoteKeys,keys,linkStats,rev,token);
+                    await ControlSession(invite,false,linkStats,rev,token);
                     return;
                 }
-                if(remoteKeys.Failed && time.ElapsedMilliseconds>3000){
+                if(invite.Failed && time.ElapsedMilliseconds>3000){
                     State("Advertising stopped");detail="AMS "+discovery;return;
                 }
                 await Task.Delay(550,token);
             }
             if(rev==bindingRevision){
-                State(remoteKeys.Peer==null?"No BLE match":"No key subscription");
+                State("No BLE match");
                 detail="AMS "+discovery+" | "+linkStats;
                 Host.Log(detail);
             }

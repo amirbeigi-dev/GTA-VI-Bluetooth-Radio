@@ -165,8 +165,9 @@ static class Host {
                         item.Click+=(a,b)=>{if(activePhone!=null && activePhone.Id==d.Id)return;choice=d.Id;Interlocked.Increment(ref revision);try{File.WriteAllText(Pref,choice);}catch(Exception){Log("Cannot save selection");}};
                         menu.Items.Add(item);
                     }
+                    refresh=Media.AddRemoteMenu(menu);
                     var selected=activePhone;
-                    if(selected!=null)refresh=Media.AddDeviceMenu(menu,selected,()=>activePhone==selected);
+                    if(selected!=null)refresh+=Media.AddDeviceMenu(menu,selected,()=>activePhone==selected);
                     menu.Items.Add("Open diagnostics",null,(a,b)=>Process.Start("explorer.exe",home));
                     e.Cancel=false;
                 };
@@ -175,6 +176,7 @@ static class Host {
                 Log("Starting");
                 var discovery=Task.Run(RefreshPhones);
                 var loop=Task.Run(Listen);
+                var remote=Task.Run(()=>Media.RemoteLoop(end.Token));
                 var info=Task.Run(()=>Media.Publish(DeviceStatus,end.Token));
                 timer.Interval=300;
                 timer.Tick+=(s,e)=>{
@@ -189,7 +191,7 @@ static class Host {
                 };
                 timer.Start(); Application.Run();
                 stop=true; end.Cancel(); tray.Visible=false;
-                try{Task.WaitAll(new[]{loop,info},4000);}catch(AggregateException ex){ex.Handle(x=>x is OperationCanceledException);}
+                try{Task.WaitAll(new[]{loop,info,remote},4000);}catch(AggregateException ex){ex.Handle(x=>x is OperationCanceledException);}
                 Log("Stopped");
             }
             return 0;
