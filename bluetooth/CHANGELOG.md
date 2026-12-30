@@ -1,3 +1,9 @@
+# 0.8.0-alpha.1 • WingVIn
+
+- Run on WingVIn through ReVISE, an unofficial VISE port. The setup accepts WingVIn.exe, checks for ReVISE and installs into its user-plugins folder.
+- Start the Bluetooth receiver on WingVIn. It only started under vodka.exe before, so the Bluetooth station stayed silent.
+- VODKA installations keep the same files and update as before.
+
 # 0.7.0-alpha.1 • Telegram Desktop station
 
 - Add a Telegram station to the radio wheel when Telegram Desktop is installed. Next, previous, play, pause and song info use Windows media controls. Its sound is captured and played through the game like Spotify's.

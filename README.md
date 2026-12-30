@@ -4,7 +4,7 @@ Play your phone's music and Telegram Desktop's music on the car radio in GTA VI.
 
 This is a fork of **[GTA6 Custom Radio](https://github.com/kunaiss/GTA-6-Custom-Radio-Station)** by [kunaiss](https://github.com/kunaiss). The original mod adds your own stations to the game's radio wheel. This fork adds a **Bluetooth** station and a **Telegram** station.
 
-**[Download the installer (0.7.0-alpha.1)](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/download/bt-v0.7.0-alpha.1/Bluetooth-Radio-Setup-0.7.0-alpha.1.exe)** · [All releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) · [Changelog](bluetooth/CHANGELOG.md) · [Report a problem](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/issues/new?template=bluetooth.yml)
+**[Download the installer (0.8.0-alpha.1)](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/download/bt-v0.8.0-alpha.1/Bluetooth-Radio-Setup-0.8.0-alpha.1.exe)** · [All releases](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases) · [Changelog](bluetooth/CHANGELOG.md) · [Report a problem](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/issues/new?template=bluetooth.yml)
 
 > This is an alpha version. Controlling the phone's music from the game doesn't work reliably. See [Known problems](#known-problems).
 
@@ -23,20 +23,29 @@ The fork replaces the original plugin, so don't install both.
 ## What you need
 
 - Windows 10 (2004 or newer) or Windows 11, 64-bit
-- GTA VI 1.0.2.1, played offline through the VODKA launcher
+- GTA VI 1.0.2.1, played offline through VODKA or WingVIn
 - For the Bluetooth station: a PC with Bluetooth and a phone paired with it
 - For the Telegram station: an up-to-date [Telegram Desktop](https://desktop.telegram.org/)
 
-The mod runs on the VISE loader. The installer downloads it if you don't have it.
+The mod runs on the VISE loader. On VODKA, the installer downloads it if you don't have it. On WingVIn, install [ReVISE](https://github.com/j5bak928-a11y/ReVise), an unofficial VISE port, yourself.
 
-## Install
+## Install on VODKA
 
 1. Close the game and VODKA, including VODKA's icon next to the Windows clock.
-2. Run the [installer](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/download/bt-v0.7.0-alpha.1/Bluetooth-Radio-Setup-0.7.0-alpha.1.exe) and select your `vodka.exe`. The file isn't signed, so Windows may show a warning.
+2. Run the [installer](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/download/bt-v0.8.0-alpha.1/Bluetooth-Radio-Setup-0.8.0-alpha.1.exe) and select your `vodka.exe`. The file isn't signed, so Windows may show a warning.
 3. In VODKA, open **Mods → VISE → Plugins** and turn on **Bluetooth-Radio.asi**.
 4. Start the game.
 
-**Update:** leave the plugin turned on, close VODKA and run the new installer. Your settings are kept.
+## Install on WingVIn
+
+1. Update WingVIn, then close it.
+2. Download the ZIP of [ReVISE](https://github.com/j5bak928-a11y/ReVise/releases/latest) (0.2.5 or newer), unpack it and run **Install ReVISE.bat**.
+3. Run the [installer](https://github.com/amirbeigi-dev/GTA-VI-Bluetooth-Radio/releases/download/bt-v0.8.0-alpha.1/Bluetooth-Radio-Setup-0.8.0-alpha.1.exe) and select your `WingVIn.exe`.
+4. On WingVIn's **Mods** page, keep **ReVISE** on and turn the built-in **Spotify Radio** off. Then press Play.
+
+## Update or uninstall
+
+**Update:** leave the plugin turned on, close the launcher and run the new installer. Your settings are kept.
 
 **Uninstall:** run the same installer again. It offers to restore what you had before.
 

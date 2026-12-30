@@ -22,6 +22,7 @@
 #include "custom_logo.hpp"
 #include "logo_off.hpp"
 #include "radio_engine.hpp"
+#include "runner_layout.hpp"
 #include "vehicle_music.hpp"
 #include "spotify_dialogue.hpp"
 #include "wheel_probe.hpp"
@@ -5782,8 +5783,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     // Only launch from the normal plugin directory on the supported runner.
     if (g_cfg.wheel_mode && g_cfg.game_sound && g_cfg.soloist_prepare_early &&
         g_cfg.spotify && g_cfg.spotify_player != "browser" &&
-        data_root == mdir && !_wcsicmp(executable.c_str(),(bin+L"\\vodka.exe").c_str()) &&
-        !_wcsicmp(mdir.c_str(),(bin+L"\\plugins").c_str()))
+        data_root == mdir && fm::vodka_runner(executable,mdir))
         start_soloist_worker(dir,mdir);
     logf("custom-radio: Spotify levels (call %d, dialogue %d, cutscene %d)",
          g_cfg.spotify_call_volume, g_cfg.spotify_dialogue_volume, g_cfg.spotify_cutscene_volume);
@@ -6254,8 +6254,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     fm::overlay_set_frame_hook(&pause_menu_frame);   // the settings page while no script ticks come (#70)
     if (api.register_tick(&on_tick, nullptr, &g_tick) == VISE_OK) {
         g_tick_registered = true;
-        if(g_cfg.wheel_mode && g_cfg.game_sound && data_root==mdir && !_wcsicmp(executable.c_str(),(bin+L"\\vodka.exe").c_str()) &&
-           !_wcsicmp(mdir.c_str(),(bin+L"\\plugins").c_str())) {
+        if(g_cfg.wheel_mode && g_cfg.game_sound && data_root==mdir && fm::receiver_runner(executable,mdir)) {
             for(const auto& station:g_extras)if(station.src.url=="bluetooth:pcm") {
                 phone_transport.start();
                 const auto file=dir+L"\\BluetoothRadio.exe";

@@ -69,7 +69,7 @@ sealed partial class Media {
     static string Report(){
         var m=current;
         var summary=Summary;
-        lock(m)return "BT Radio 0.7.0-alpha.1 | audio live="+Host.Live+" | "+summary+
+        lock(m)return "BT Radio 0.8.0-alpha.1 | audio live="+Host.Live+" | "+summary+
             Environment.NewLine+"paired="+paired.Length+" "+linkStats+" | last advert="+advert+" keys="+m.keyReady+
             Environment.NewLine+"discovery="+discovery+" | "+RemoteLabel+" | capabilities="+m.Capabilities+
             " playing="+m.playing+" paused="+m.paused+" | "+game;
