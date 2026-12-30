@@ -18,7 +18,7 @@ station=configparser.ConfigParser()
 station.read(base/'package/plugins/gta6-custom-radio/stations/Bluetooth/station.ini')
 assert station['station']['source']=='bluetooth' and station['station']['world_genre']=='none'
 assert 'separate_stations=1' in read('package/plugins/gta6-custom-radio/radio.ini').splitlines()
-for name in ('ring','source'):
+for name in ('ring','source','runner'):
     with tempfile.TemporaryDirectory() as tmp:
         out=Path(tmp)/'test'
         subprocess.run(['g++','-Wall','-Wextra','-Werror','-std=c++20','-O2','-fsanitize=undefined,address',str(base/('bluetooth/tests/'+name+'_test.cpp')),'-o',str(out)],check=True)

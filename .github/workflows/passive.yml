@@ -30,7 +30,7 @@ jobs:
         run: call bluetooth\tests\windows\test.cmd
       - name: Install, upgrade and restore Windows fixtures
         run: |
-          $exe='Bluetooth-Radio-Setup-0.7.0-alpha.1.exe'
+          $exe='Bluetooth-Radio-Setup-0.8.0-alpha.1.exe'
           New-Item build/kit -ItemType Directory | Out-Null
           Copy-Item package/plugins build/kit -Recurse
           Copy-Item build/mod/modules/Release/gta6-custom-radio.asi build/kit/plugins/Bluetooth-Radio.asi
@@ -75,7 +75,7 @@ jobs:
     needs: [test, gestures, settings]
     if: >-
       github.event_name == 'push' &&
-      startsWith(github.event.head_commit.message, 'release(keys): 0.7.0-alpha.1')
+      startsWith(github.event.head_commit.message, 'release(keys): 0.8.0-alpha.1')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,11 +87,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create bt-v0.7.0-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.7.0-alpha.1 | Telegram station' --notes 'Play Telegram Desktop music on the car radio in GTA VI. It works next to the Bluetooth station, which plays the sound of your phone.
+          gh release create bt-v0.8.0-alpha.1 Bluetooth-Radio-Setup-*.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Bluetooth Radio 0.8.0-alpha.1 | WingVIn support' --notes 'The Bluetooth and Telegram stations now also run on WingVIn. VODKA still works as before.
 
-          **New: Telegram station.** Play a song in any chat in Telegram Desktop, then select Telegram on the radio wheel. You can play, pause, skip and seek from the game.
+          **WingVIn:** update WingVIn, install [ReVISE](https://github.com/j5bak928-a11y/ReVise/releases/latest) 0.2.5 or newer, then close WingVIn, run the Setup file below and select WingVIn.exe. Keep ReVISE on and the built-in Spotify Radio off on the Mods page.
 
-          **Install or update:** close the game and VODKA including its tray icon, run the Setup file below and select vodka.exe. Then turn on Mods → VISE → Plugins → Bluetooth-Radio.asi in VODKA. Your settings are kept. Run the same Setup again to undo. The file is not signed, so Windows may show a warning.
+          **VODKA:** close the game and VODKA including its tray icon, run the Setup file below and select vodka.exe. Then turn on Mods → VISE → Plugins → Bluetooth-Radio.asi in VODKA.
+
+          Your settings are kept. Run the same Setup again to undo. The file is not signed, so Windows may show a warning.
 
           **Known problems:** controlling the music of the phone from the game (next, previous, pause on leaving the car) did not work on the tested iPhone. Change songs on the phone itself. Music may keep playing after you leave the car.
 

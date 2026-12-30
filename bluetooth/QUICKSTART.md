@@ -15,9 +15,9 @@ While the remote is on, the PC is visible over Bluetooth LE. **Turn off iPhone r
 
 ## Install or update
 
-For 0.2.x through 0.6.4 keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
+For 0.2.x through 0.7.0 keep the plugin enabled before closing VODKA. Use the same installer to undo the update before using an older uninstaller.
 
-Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.7.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
+Close the game, VODKA and any old receiver. Run **Bluetooth-Radio-Setup-0.8.0-alpha.1.exe**, select **vodka.exe** and confirm. Requires a local drive, Windows 10 2004 or newer, .NET Framework 4.8 and a compatible paired phone. The installer is unsigned. Compare the download to SHA256SUMS.txt. No PowerShell script is required for regular playback.
 
 Use **VODKA → Mods → VISE → Plugins → Bluetooth-Radio.asi**. Native mods is a separate list. Turn on VISE and the plugin for the next launch. Keep the data directory named **plugins/gta6-custom-radio**. Existing radio.ini is preserved and needs game_sound=1 and separate_stations=1. Do not install both ASIs.
 
@@ -26,6 +26,10 @@ Play audio on the phone, choose the PC as its output and select Bluetooth on the
 Open Custom Radio Settings → Controls → Controller Mapping. Select a button before editing its gestures. Use the vehicle wheel to view double-tap hints. Unavailable phone commands are marked N/A.
 
 **Phone controls (paired BLE)** lets you explicitly select the same phone if its Bluetooth LE name differs. Only bind your own phone. A2DP alone carries audio. With AMS or MCS, transport commands and metadata depend on the player. A matching local Windows media session must expose a thumbnail with the same title and artist for cover display. No desktop app is controlled via global media keys.
+
+## WingVIn
+
+WingVIn doesn't load VISE plugins by itself. Install [ReVISE](https://github.com/j5bak928-a11y/ReVise/releases/latest) 0.2.5 or newer first, then run the setup and select **WingVIn.exe**. The files go to **mods/.pengvin/data/vise/user-plugins** in the WingVIn folder, and the backups to **mods/.pengvin/data/vise/.bt-radio**. On the Mods page keep ReVISE on. Turn the built-in Spotify Radio off, because it also changes the radio wheel.
 
 ## Backups
 
