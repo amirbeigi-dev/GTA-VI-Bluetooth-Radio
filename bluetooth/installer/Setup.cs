@@ -24,6 +24,8 @@ static partial class Setup {
     static string data=>Folder+@"\gta6-custom-radio";
     static readonly string[] loader={@"profiles\1.0.2.1.json",@"profiles\natives.1.0.2.1.json","vise_core.dll","xinput1_4.dll","vise.ini"};
     static string[] variants=>new[]{plugin,old}.SelectMany(f=>new[]{f,f+".off",Combine(Folder,"disabled",GetFileName(f)),Combine(Folder,".disabled",GetFileName(f))}).ToArray();
+    // Short names: .NET Framework stops at 260 characters, and WingVIn's data folder is deep already.
+    static string Id()=>Guid.NewGuid().ToString("N").Substring(0,8);
     static string root;
     static string State=>Safe(@".bt-radio\bluetooth-v2");
     static string Safe(string rel) {
@@ -85,7 +87,7 @@ static partial class Setup {
         Closed();
         if(add!=NeedsVise() || Directory.Exists(State))throw new IOException("Install state changed");
         if(variants.Count(Exists)>1 || Exists(@"mods\gta6-custom-radio.asi")||Exists(@"mods\Bluetooth-Radio.asi"))throw new IOException("Duplicate radio plugins detected");
-        var work=Safe(@".bt-radio\stage-"+Guid.NewGuid().ToString("N"));
+        var work=Safe(@".bt-radio\stage-"+Id());
         var stage=Combine(work,"new");
         Directory.CreateDirectory(stage);
         var installed=new List<string>();var moved=new List<string>();
@@ -142,7 +144,7 @@ static partial class Setup {
             || Directory.Exists(Safe("scripts")) && Directory.GetFileSystemEntries(Safe("scripts")).Length>0
             || loader.Any(f=>installed.ContainsKey(f) && (!Exists(f)||Hash(Safe(f))!=installed[f]));
         var moved=new List<string>();var restored=new List<string>();
-        var outDir=Combine(State,"removed-"+Guid.NewGuid().ToString("N"));
+        var outDir=Combine(State,"removed-"+Id());
         try {
             foreach(var pair in installed) {
                 var f=pair.Key;
@@ -151,7 +153,7 @@ static partial class Setup {
                 Move(Safe(f),Combine(outDir,f));moved.Add(f);
             }
             foreach(var f in before.Keys){Move(Combine(State,"original",f),Safe(f));restored.Add(f);}
-            Directory.Move(State,State+"-restored-"+Guid.NewGuid().ToString("N"));
+            Directory.Move(State,State+"-restored-"+Id());
         } catch{
             foreach(var f in restored)Move(Safe(f),Combine(State,"original",f));
             foreach(var f in moved)Move(Combine(outDir,f),Safe(f));
@@ -165,7 +167,7 @@ static partial class Setup {
         var targets=new[]{Safe(syncHost),Safe(plugin)};
         if(!Exists(plugin)||!Exists(syncHost)||variants.Count(Exists)!=1)throw new IOException("Enable the installed Bluetooth-Radio.asi first, then close the launcher.");
         var dir=Safe(syncDir);
-        var temp=Safe(@".bt-radio\stage-"+Guid.NewGuid().ToString("N"));
+        var temp=Safe(@".bt-radio\stage-"+Id());
         Directory.CreateDirectory(temp);
         var check=new string[4];
         var recorded=undo?File.ReadAllLines(Safe(syncDir+@"\receipt")):null;
@@ -189,7 +191,7 @@ static partial class Setup {
                 ++done;
                 if(Hash(prior)!=check[i] || Hash(targets[i])!=check[i+2])throw new IOException("Verification failed");
             }
-            if(undo)Directory.Move(dir,dir+"-restored-"+Guid.NewGuid().ToString("N"));
+            if(undo)Directory.Move(dir,dir+"-restored-"+Id());
             else Directory.Move(temp,dir);
         }catch{
             while(done>0){--done;File.Replace(Combine(temp,done+".old"),targets[done],null);}
@@ -199,7 +201,7 @@ static partial class Setup {
     static void Test(){Test(false);Test(true);}
     static void Test(bool wingvin){
         wing=wingvin;
-        string home=Combine(GetTempPath(),"Radio Fixture "+Guid.NewGuid().ToString("N"));
+        string home=Combine(GetTempPath(),"Radio Fixture "+Id());
         root=wing?Combine(home,wingData):home;
         Directory.CreateDirectory(home);
         try{
